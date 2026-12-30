@@ -32,8 +32,11 @@ final class SnapshotTests: XCTestCase {
             panel.appearance = NSAppearance(named: appearance)
             panel.setFrameOrigin(NSPoint(x: -5_000, y: -5_000))
             panel.orderFrontRegardless()
+            model.measure = { $0(Speed(json: Data(#"{"dl_throughput": 263307104, "ul_throughput": 8765440, "base_rtt": 17.1}"#.utf8))) }
+            model.translate = { _, _, _ in "J'ai relu la page : il reste deux liens cassés, et le titre dépasse sur mobile." }
             for (name, mode, query, moves) in [
-                ("desinstaller", Mode.uninstall, "di", 0), ("desinstaller-detail", .uninstall, "", 3), ("root", .root, "", 0), ("root-recherche", .root, "me", 1), ("clipboard", .clipboard, "", 1), ("clipboard-image", .clipboard, "", 2),
+                ("traduire", Mode.translate, "I proofread the page: two links are still broken, and the title overflows on mobile.", 0), ("traduire-vide", .translate, "", 0), ("debit", .speed, "", 0),
+                ("desinstaller", .uninstall, "di", 0), ("desinstaller-detail", .uninstall, "", 3), ("root", .root, "", 0), ("root-recherche", .root, "me", 1), ("clipboard", .clipboard, "", 1), ("clipboard-image", .clipboard, "", 2),
                 ("clipboard-couleur", .clipboard, "ff88", 0), ("clipboard-vide", .clipboard, "zzz", 0),
                 ("emoji", .emoji, "", 1), ("emoji-recherche", .emoji, "coeur", 0), ("lucide", .lucide, "", 2), ("lucide-recherche", .lucide, "arrow", 0),
             ] {
@@ -50,6 +53,7 @@ final class SnapshotTests: XCTestCase {
                         Leftover(url: URL(fileURLWithPath: NSHomeDirectory() + "/.config/fusee"), place: "Réglages", sure: false, size: 156_000_000),
                     ])
                 }
+                if mode == .translate { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.5)) }
                 for _ in 0 ..< moves { _ = model.handle(.down) }
                 RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3))
                 let view = panel.contentView!
@@ -59,6 +63,23 @@ final class SnapshotTests: XCTestCase {
                     .write(to: URL(fileURLWithPath: out).appendingPathComponent("\(name)-\(appearance == .aqua ? "clair" : "sombre").png"))
             }
             panel.orderOut(nil)
+            let small: [(String, AnyView, NSSize)] = [
+                ("couleur", AnyView(ToastView(text: "#FF8800 copié", color: .orange).padding(20)), NSSize(width: 260, height: 90)),
+                ("clavier", AnyView(KeyboardLockView(lock: KeyboardLock())), NSSize(width: 900, height: 560)),
+            ]
+            for (name, view, size) in small {
+                let window = NSWindow(contentRect: NSRect(origin: NSPoint(x: -5_000, y: -5_000), size: size), styleMask: .borderless, backing: .buffered, defer: false)
+                window.isReleasedWhenClosed = false
+                window.appearance = NSAppearance(named: appearance)
+                window.contentView = NSHostingView(rootView: view)
+                window.orderFrontRegardless()
+                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.2))
+                let content = window.contentView!, image = content.bitmapImageRepForCachingDisplay(in: content.bounds)!
+                content.cacheDisplay(in: content.bounds, to: image)
+                try image.representation(using: .png, properties: [:])!
+                    .write(to: URL(fileURLWithPath: out).appendingPathComponent("\(name)-\(appearance == .aqua ? "clair" : "sombre").png"))
+                window.orderOut(nil)
+            }
         }
     }
 }

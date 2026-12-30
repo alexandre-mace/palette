@@ -2,7 +2,7 @@
 import AppKit
 
 enum Mode: String, CaseIterable {
-    case root, clipboard, emoji, lucide, uninstall
+    case root, clipboard, emoji, lucide, translate, speed, uninstall
 
     var title: String {
         switch self {
@@ -10,6 +10,8 @@ enum Mode: String, CaseIterable {
         case .clipboard: "Presse-papiers"
         case .emoji: "Emojis"
         case .lucide: "Icônes Lucide"
+        case .translate: "Traduire"
+        case .speed: "Tester la connexion"
         case .uninstall: "Désinstaller une app"
         }
     }
@@ -20,6 +22,8 @@ enum Mode: String, CaseIterable {
         case .clipboard: "doc.on.clipboard"
         case .emoji: "face.smiling"
         case .lucide: "square.on.circle"
+        case .translate: "character.bubble"
+        case .speed: "speedometer"
         case .uninstall: "trash"
         }
     }
@@ -30,6 +34,8 @@ enum Mode: String, CaseIterable {
         case .clipboard: "Rechercher dans le presse-papiers"
         case .emoji: "Rechercher un emoji"
         case .lucide: "Rechercher une icône"
+        case .translate: "Écrire ou coller un texte"
+        case .speed: ""
         case .uninstall: "Choisir l'app à désinstaller"
         }
     }
@@ -40,13 +46,41 @@ enum Mode: String, CaseIterable {
         case .clipboard: ["clipboard history", "historique", "copier coller"]
         case .emoji: ["smiley", "emoticone"]
         case .lucide: ["icons", "svg"]
+        case .translate: ["translate", "traduction", "google translate", "anglais"]
+        case .speed: ["speedtest", "speed test", "debit", "internet", "wifi"]
         case .uninstall: ["uninstall", "supprimer", "app cleaner"]
         }
     }
 }
 
+/// Une commande qui agit tout de suite, sans écran dans la fenêtre.
+enum Tool: String {
+    case color, keyboard
+
+    var title: String {
+        switch self {
+        case .color: "Prendre une couleur"
+        case .keyboard: "Nettoyer le clavier"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .color: "eyedropper"
+        case .keyboard: "keyboard"
+        }
+    }
+
+    fileprivate var keywords: [String] {
+        switch self {
+        case .color: ["color picker", "pipette", "hex"]
+        case .keyboard: ["clean keyboard", "bloquer", "verrouiller"]
+        }
+    }
+}
+
 struct RootItem {
-    enum Target { case mode(Mode), app(URL), setting(String) }
+    enum Target { case mode(Mode), tool(Tool), app(URL), setting(String) }
 
     let id: String
     let title: String
@@ -59,9 +93,17 @@ struct RootItem {
 }
 
 enum Launcher {
-    static let commands: [RootItem] = Mode.allCases.filter { $0 != .root }.map { mode in
-        RootItem(id: "mode:\(mode.rawValue)", title: mode.title, detail: "Commande", target: .mode(mode),
+    static let commands = [mode(.clipboard, "⌃⌥V"), mode(.emoji, "⌃⌥E"), mode(.lucide, "⌃⌥L"), mode(.translate, "⌃⌥T"),
+                           tool(.color, "⌃⌥C"), tool(.keyboard), mode(.speed), mode(.uninstall)]
+
+    private static func mode(_ mode: Mode, _ shortcut: String = "Commande") -> RootItem {
+        RootItem(id: "mode:\(mode.rawValue)", title: mode.title, detail: shortcut, target: .mode(mode),
                  match: Matcher.fold(mode.title), keywords: mode.keywords.map(Matcher.fold))
+    }
+
+    private static func tool(_ tool: Tool, _ shortcut: String = "Commande") -> RootItem {
+        RootItem(id: "tool:\(tool.rawValue)", title: tool.title, detail: shortcut, target: .tool(tool),
+                 match: Matcher.fold(tool.title), keywords: tool.keywords.map(Matcher.fold))
     }
 
     /// Parcourt les dossiers d'apps et les Réglages, hors du fil principal.

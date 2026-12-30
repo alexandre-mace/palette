@@ -4,7 +4,7 @@ import AppKit
 import SwiftUI
 
 final class PalettePanel: NSPanel, NSWindowDelegate {
-    static let size = NSSize(width: 760, height: 480)
+    static let size = NSSize(width: 760, height: 560)
     static let radius: CGFloat = 22
     private let model: PaletteModel
     private var monitor: Any?
@@ -74,10 +74,16 @@ final class PalettePanel: NSPanel, NSWindowDelegate {
         return super.performKeyEquivalent(with: event)
     }
 
+    /// Une fois le champ affiché.
+    func selectQuery() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { (self.firstResponder as? NSTextView)?.selectAll(nil) }
+    }
+
     func dismiss() {
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
         orderOut(nil)
+        model.closed()
     }
 
     func windowDidResignKey(_ notification: Notification) { dismiss() }

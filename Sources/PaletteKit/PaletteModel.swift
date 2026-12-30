@@ -23,6 +23,8 @@ final class PaletteModel: ObservableObject {
     @Published private(set) var emojis: [Section<Emoji>] = []
     @Published private(set) var icons: [Section<LucideIcon>] = []
     @Published private(set) var removal: Removal?
+    @Published private(set) var translated: Translated?
+    @Published private(set) var speed = SpeedState.running
     /// Change à chaque ouverture, pour remettre le curseur dans le champ et la liste en haut.
     @Published private(set) var session = 0
 
@@ -41,6 +43,14 @@ final class PaletteModel: ObservableObject {
     /// Remontre la fenêtre, fermée par une demande de mot de passe.
     var reopen: () -> Void = {}
     var uninstaller = Uninstaller()
+    var translate = Translator.translate
+    /// Le texte sélectionné dans l'app du dessous, à traduire d'office.
+    var selectedText: () -> String? = { nil }
+    /// Sélectionne le contenu du champ, pour que la frappe le remplace.
+    var selectQuery: () -> Void = {}
+    var measure: (@escaping (Speed?) -> Void) -> Void = { _ in }
+    var cancelMeasure: () -> Void = {}
+    var runTool: (Tool) -> Void = { _ in }
     /// À appeler après chaque écriture dans le presse-papiers.
     var wrote: () -> Void = {}
 
@@ -67,10 +77,18 @@ final class PaletteModel: ObservableObject {
         self.mode = mode
         filter = nil
         removal = nil
-        query = ""
+        reversed = false
+        cancelMeasure()
+        let text = mode == .translate ? selectedText() ?? "" : ""
+        query = text
         session += 1
         refresh()
+        if !text.isEmpty { selectQuery() }
+        if mode == .speed { startMeasure() }
     }
+
+    /// La fenêtre s'est fermée : un test de débit n'a plus personne à qui répondre.
+    func closed() { cancelMeasure() }
 
     func goBack() {
         if removal != nil { return show(.uninstall) }
@@ -103,6 +121,10 @@ final class PaletteModel: ObservableObject {
             icons = catalogSections(Catalog.lucide, found: Catalog.searchLucide(query), prefix: "lucide:", key: \.name,
                                     frequent: Self.lucideColumns * 2) { [Section(title: "Toutes les icônes", items: $0)] }
             rows = Grid.rows(icons.map(\.items.count), columns: Self.lucideColumns)
+        case .translate:
+            rows = []
+            startTranslation()
+        case .speed: rows = []
         case .uninstall:
             if let removal {
                 rows = Grid.rows([1 + removal.items.count], columns: 1)
@@ -217,6 +239,9 @@ final class PaletteModel: ObservableObject {
         case .backspace:
             guard query.isEmpty, mode != .root, cameFromRoot else { return false }
             goBack()
+        case .filter where mode == .translate:
+            reversed.toggle()
+            startTranslation()
         case .filter(let step):
             guard mode == .clipboard else { return true }
             let all: [ClipKind?] = [nil] + ClipKind.allCases
@@ -233,6 +258,48 @@ final class PaletteModel: ObservableObject {
             attempt { try store.delete(clip.id) }
         }
         return true
+    }
+
+    // MARK: - Traduction et débit
+
+    /// Vrai quand ⇥ a retourné le sens reconnu.
+    private var reversed = false
+    private var translation: Task<Void, Never>?
+
+    private func startTranslation() {
+        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else {
+            translation?.cancel()
+            return translated = nil
+        }
+        var (from, to) = Translator.direction(of: text)
+        if reversed { (from, to) = (to, from) }
+        let wanted = Translated(text: text, from: from, to: to)
+        // Une espace tapée à la fin ne relance rien.
+        guard translated?.text != text || translated?.from != from else { return }
+        translation?.cancel()
+        translated = wanted
+        translation = Task { @MainActor [translate] in
+            // Le temps de finir de taper.
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled else { return }
+            var result = wanted
+            do {
+                result.state = .done(try await translate(text, from, to))
+            } catch {
+                result.state = .failed((error as? Translator.Failure)?.message ?? "La traduction a échoué")
+                log.error("traduction : \(String(describing: error), privacy: .public)")
+            }
+            if !Task.isCancelled, self.translated == wanted { self.translated = result }
+        }
+    }
+
+    private func startMeasure() {
+        speed = .running
+        measure { [weak self] result in
+            guard let self, self.mode == .speed else { return }
+            self.speed = result.map(SpeedState.done) ?? .failed
+        }
     }
 
     // MARK: - Désinstallation
@@ -335,6 +402,9 @@ final class PaletteModel: ObservableObject {
             case .mode(let mode):
                 cameFromRoot = true
                 show(mode)
+            case .tool(let tool):
+                close()
+                runTool(tool)
             case .app(let url):
                 close()
                 NSWorkspace.shared.openApplication(at: url, configuration: .init())
@@ -358,6 +428,24 @@ final class PaletteModel: ObservableObject {
         case .uninstall:
             if removal != nil { return action == .copy ? revealInFinder() : toggleLeftover() }
             if case .app(let url) = item(roots)?.target { choose(url) }
+        case .translate:
+            guard let translated else { return }
+            if action == .plain {
+                close()
+                if let url = Translator.googleURL(translated) { NSWorkspace.shared.open(url) }
+                return
+            }
+            guard case .done(let text) = translated.state else { return NSSound.beep() }
+            Paster.write(text)
+            finish(action)
+        case .speed:
+            switch (action, speed) {
+            case (_, .running): return
+            case (.copy, .done(let result)):
+                Paster.write(result.text)
+                finish(.copy)
+            default: startMeasure()
+            }
         case .lucide:
             guard let icon = selectedIcon else { return }
             usage.record("lucide:" + icon.name)

@@ -31,6 +31,8 @@ struct PaletteView: View {
             }
             if let removal = model.removal {
                 Text("Désinstaller \(removal.app.title)").font(.system(size: 20)).frame(maxWidth: .infinity, alignment: .leading)
+            } else if model.mode == .speed {
+                Text(model.mode.title).font(.system(size: 20)).frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 TextField(model.mode.placeholder, text: $model.query)
                     .textFieldStyle(.plain).font(.system(size: 20)).focused($typing)
@@ -53,6 +55,8 @@ struct PaletteView: View {
             CellGrid(model: model, sections: model.icons, columns: PaletteModel.lucideColumns, empty: "Aucune icône") { icon in
                 Image(nsImage: icon.image).resizable().frame(width: 26, height: 26).accessibilityLabel(icon.name)
             }
+        case .translate: TranslationView(item: model.translated)
+        case .speed: SpeedView(state: model.speed)
         case .uninstall:
             if let removal = model.removal { RemovalView(model: model, removal: removal) } else { RootList(model: model) }
         }
@@ -141,7 +145,7 @@ private struct RootList: View {
             Spacer()
             Text(item.detail).font(.system(size: 12)).foregroundStyle(.secondary)
         }
-        .padding(.horizontal, 10).frame(height: 40)
+        .padding(.horizontal, 10).frame(height: 38)
         .modifier(Highlight(on: index == model.selection))
         .onTapGesture { model.select(index); model.run(.paste) }
         .accessibilityAddTraits(index == model.selection ? [.isButton, .isSelected] : .isButton)
@@ -155,14 +159,90 @@ private struct RootIcon: View {
         switch target {
         case .app(let url): Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable()
         case .setting: Image(nsImage: Self.settings).resizable()
-        case .mode(let mode):
-            Image(systemName: mode.symbol).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
-                .frame(width: 23, height: 23)
-                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.accentColor.gradient))
+        case .mode(let mode): badge(mode.symbol)
+        case .tool(let tool): badge(tool.symbol)
         }
     }
 
+    private func badge(_ symbol: String) -> some View {
+        Image(systemName: symbol).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
+            .frame(width: 23, height: 23)
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.accentColor.gradient))
+    }
+
     private static let settings = NSWorkspace.shared.icon(forFile: "/System/Applications/System Settings.app")
+}
+
+// MARK: - Traduction et débit
+
+private struct TranslationView: View {
+    let item: Translated?
+
+    var body: some View {
+        if let item {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 6) {
+                    Text(Translator.name(item.from))
+                    Image(systemName: "arrow.right").font(.system(size: 10, weight: .semibold))
+                    Text(Translator.name(item.to))
+                }
+                .font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 8)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        // Le champ n'a qu'une ligne : un texte plus long se relit ici.
+                        if item.text.count > 60 || item.text.contains("\n") {
+                            Text(item.text).font(.system(size: 13)).foregroundStyle(.secondary)
+                            Divider()
+                        }
+                        switch item.state {
+                        case .waiting: ProgressView().controlSize(.small)
+                        case .done(let text): Text(text).font(.system(size: 18)).textSelection(.enabled)
+                        case .failed(let text): Text(text).font(.system(size: 14)).foregroundStyle(.secondary)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 18).padding(.bottom, 14)
+                }
+            }
+        } else {
+            Empty(text: "La traduction se fait sur ton Mac, sans Internet")
+        }
+    }
+}
+
+private struct SpeedView: View {
+    let state: SpeedState
+
+    var body: some View {
+        switch state {
+        case .running:
+            VStack(spacing: 12) {
+                ProgressView().controlSize(.small)
+                Text("Mesure en cours, environ 15 secondes…").font(.system(size: 14)).foregroundStyle(.secondary)
+            }
+        case .failed: Empty(text: "La mesure a échoué. Vérifie que le Mac est connecté à Internet.")
+        case .done(let speed):
+            HStack(spacing: 0) {
+                value("Descendant", "arrow.down", Speed.rate(speed.down), "Mbit/s")
+                value("Montant", "arrow.up", Speed.rate(speed.up), "Mbit/s")
+                value("Latence", "timer", "\(Int(speed.latency.rounded()))", "ms")
+            }
+            .padding(.horizontal, 20)
+        }
+    }
+
+    private func value(_ title: String, _ symbol: String, _ number: String, _ unit: String) -> some View {
+        VStack(spacing: 8) {
+            Label(title, systemImage: symbol).font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                Text(number).font(.system(size: 44, weight: .medium)).monospacedDigit()
+                Text(unit).font(.system(size: 14)).foregroundStyle(.secondary)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
+    }
 }
 
 // MARK: - Désinstallation
@@ -476,8 +556,7 @@ private struct Footer: View {
 
     private var caption: String {
         switch model.mode {
-        case .root: ""
-        case .clipboard: ""
+        case .root, .clipboard, .translate, .speed: ""
         case .emoji: model.selectedEmoji?.label ?? ""
         case .lucide: model.selectedIcon?.name ?? ""
         case .uninstall: model.removal.map { $0.state == .ready ? "\($0.chosen.count + 1) éléments, \(fileSize($0.bytes))" : "" } ?? ""
@@ -491,6 +570,8 @@ private struct Footer: View {
             [("Coller", "↩"), ("Texte brut", "⇧↩"), ("Copier", "⌘↩"), (model.selectedClip?.pinned == true ? "Retirer" : "Favori", "⌘P"),
              ("Supprimer", "⌘⌫"), ("Filtrer", "⇥")]
         case .emoji: [("Coller", "↩"), ("Copier", "⌘↩")]
+        case .translate: [("Coller", "↩"), ("Copier", "⌘↩"), ("Inverser", "⇥"), ("Google Traduction", "⇧↩")]
+        case .speed: model.speed == .running ? [("Revenir", "esc")] : [("Recommencer", "↩"), ("Copier", "⌘↩")]
         case .uninstall:
             switch model.removal?.state {
             case nil: [("Voir ses fichiers", "↩")]

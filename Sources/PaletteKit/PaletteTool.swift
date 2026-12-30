@@ -1,5 +1,6 @@
 // Palette : la fenêtre de ⌘ Espace. Elle ouvre les apps et les Réglages, et cherche dans l'historique du
-// presse-papiers, les emojis et les icônes Lucide, en remplacement de Raycast, et désinstalle une app avec ses fichiers.
+// presse-papiers, les emojis et les icônes Lucide, en remplacement de Raycast. Elle traduit, prend une couleur,
+// bloque le clavier, teste la connexion et désinstalle une app avec ses fichiers.
 // Le module sert l'app autonome et l'app Tray, qui regroupe les outils sous une seule icône.
 import AppKit
 import Carbon
@@ -24,6 +25,8 @@ public final class PaletteTool: NSObject {
     private let defaults = UserDefaults(suiteName: "local.palette") ?? .standard
     private let watcher = PasteboardWatcher()
     private let hotKeys = HotKeys()
+    private let speedTest = SpeedTest()
+    private let keyboard = KeyboardLock()
     private var store: ClipStore?
     private var model: PaletteModel?
     private var panel: PalettePanel?
@@ -59,6 +62,11 @@ public final class PaletteTool: NSObject {
             model.close = { [weak panel] in panel?.dismiss() }
             model.closeAndPaste = { [weak self] in self?.closeAndPaste() }
             model.reopen = { [weak panel] in if panel?.isVisible == false { panel?.present() } }
+            model.selectedText = Translator.selectedText
+            model.selectQuery = { [weak panel] in panel?.selectQuery() }
+            model.measure = { [speedTest] in speedTest.run($0) }
+            model.cancelMeasure = { [speedTest] in speedTest.cancel() }
+            model.runTool = { [weak self] in self?.run($0) }
             model.wrote = { [weak self] in self?.watcher.ignoreCurrent() }
             model.emptyHistory = { [weak self] in
                 if self?.enabled == false { return "L'historique est en pause" }
@@ -81,14 +89,23 @@ public final class PaletteTool: NSObject {
     }
 
     private func registerHotKeys() {
-        let shortcuts: [(Mode, HotKeys.Shortcut, String)] = [
-            (.root, .init(key: kVK_Space, modifiers: cmdKey), "⌘ Espace"),
-            (.clipboard, .init(key: kVK_ANSI_V, modifiers: controlKey | optionKey), "⌃⌥V"),
-            (.emoji, .init(key: kVK_ANSI_E, modifiers: controlKey | optionKey), "⌃⌥E"),
-            (.lucide, .init(key: kVK_ANSI_L, modifiers: controlKey | optionKey), "⌃⌥L"),
+        let shortcuts: [(RootItem.Target, HotKeys.Shortcut, String)] = [
+            (.mode(.root), .init(key: kVK_Space, modifiers: cmdKey), "⌘ Espace"),
+            (.mode(.clipboard), .init(key: kVK_ANSI_V, modifiers: controlKey | optionKey), "⌃⌥V"),
+            (.mode(.emoji), .init(key: kVK_ANSI_E, modifiers: controlKey | optionKey), "⌃⌥E"),
+            (.mode(.lucide), .init(key: kVK_ANSI_L, modifiers: controlKey | optionKey), "⌃⌥L"),
+            (.mode(.translate), .init(key: kVK_ANSI_T, modifiers: controlKey | optionKey), "⌃⌥T"),
+            (.tool(.color), .init(key: kVK_ANSI_C, modifiers: controlKey | optionKey), "⌃⌥C"),
         ]
-        for (mode, shortcut, name) in shortcuts {
-            if hotKeys.register(shortcut, action: { [weak self] in self?.toggle(mode) }) {
+        for (target, shortcut, name) in shortcuts {
+            let action = { [weak self] in
+                switch target {
+                case .mode(let mode): self?.toggle(mode)
+                case .tool(let tool): self?.run(tool)
+                case .app, .setting: break
+                }
+            }
+            if hotKeys.register(shortcut, action: action) {
                 log.notice("raccourci enregistré : \(name, privacy: .public)")
             } else {
                 log.error("raccourci refusé par macOS : \(name, privacy: .public)")
@@ -103,6 +120,19 @@ public final class PaletteTool: NSObject {
         if panel.isVisible, model.mode == mode || mode == .root { return panel.dismiss() }
         model.open(mode)
         panel.present()
+    }
+
+    private func run(_ tool: Tool) {
+        log.info("commande : \(tool.rawValue, privacy: .public)")
+        panel?.dismiss()
+        switch tool {
+        case .color: ColorPicker.pick()
+        case .keyboard:
+            guard !keyboard.start() else { return }
+            log.error("clavier non bloqué : macOS refuse")
+            Toast.show("macOS n'autorise pas à bloquer le clavier")
+            Paster.askPermission()
+        }
     }
 
     /// Ouvre la fenêtre d'accueil.

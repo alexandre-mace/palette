@@ -2,7 +2,8 @@
 
 La fenêtre de ⌘ Espace, à la place de Raycast : elle ouvre les apps et les pages de Réglages, et
 cherche dans l'historique du presse-papiers (⌃⌥V), les emojis (⌃⌥E) et les icônes Lucide (⌃⌥L).
-Elle désinstalle aussi une app avec ses fichiers.
+Elle traduit (⌃⌥T), prend une couleur (⌃⌥C), bloque le clavier le temps de le nettoyer, teste la connexion
+et désinstalle une app avec ses fichiers.
 Toute la logique est dans `PaletteKit`, que [Tray](https://github.com/alexandre-mace/tray)
 embarque ; `Sources/Palette` n'est que l'app autonome. Les deux partagent les réglages et
 l'historique : une seule doit tourner à la fois.
@@ -27,11 +28,18 @@ l'historique : une seule doit tourner à la fois.
   est partie (`Uninstaller.swift`). `Leftovers.swift` coche ce qui porte l'identifiant ou le nom exact
   de l'app, montre le reste sans le cocher, et écarte ce qui revient à une autre app installée. Une règle se juge sur
   de vraies apps, sans rien supprimer : `PALETTE_LEFTOVERS=/Applications/X.app swift test --filter RealApp`.
+- **La traduction** (`Translator.swift`) est celle de macOS, sur le Mac, avec la stratégie `highFidelity` : ses
+  langues sont celles déjà téléchargées, et l'autre stratégie en demande d'autres. ⌃⌥T part du texte
+  sélectionné quand l'app du dessous le donne. Google n'est ouvert que sur ⇧↩.
+- **Le débit** vient de `networkQuality -s` : sans `-s`, l'envoi et la réception se mesurent ensemble et
+  la réception tombe de moitié.
+- **Le clavier bloqué** (`KeyboardLock.swift`) demande la même autorisation que le collage, et revient seul au
+  bout de deux minutes. Les tests ne le bloquent jamais : à essayer à la main.
 - **Lucide et les emojis** sont des JSON produits par `Tools/build-data.py`, à relancer pour une
   nouvelle version ; les licences sont à côté. Un emoji que macOS ne sait pas dessiner est écarté.
 - **Les ressources** : `Bundle.module` ne cherche qu'à la racine de l'app, où la signature n'admet
   rien. `Catalog.resources` regarde d'abord `Contents/Resources`, où les scripts de Palette et de
   Tray copient `palette_PaletteKit.bundle`.
-- **Vérifier** : `swift test`, et `PALETTE_SNAPSHOTS=<dossier> swift test --filter Snapshot` pour
+- **Vérifier** : `swift test`, `PALETTE_REAL=1 swift test --filter RealTools` pour la vraie traduction et le vrai débit, et `PALETTE_SNAPSHOTS=<dossier> swift test --filter Snapshot` pour
   dessiner chaque écran, en clair et en sombre, avec un historique inventé.
 - **Construire** : `./build-app.sh`, ou `--install` pour l'app autonome.
