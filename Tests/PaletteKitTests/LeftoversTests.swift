@@ -170,5 +170,7 @@ final class LeftoversTests: XCTestCase {
                 print(item.sure ? "[x]" : "[ ]", item.place, item.detail, item.size.map { $0.formatted(.byteCount(style: .file)) } ?? "?")
             }
         }
+        // Sans cela, une sortie courte se perd quand elle passe par un tube.
+        fflush(stdout)
     }
 }
