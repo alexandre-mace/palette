@@ -32,7 +32,7 @@ cat > "$CONTENTS/Info.plist" <<'PLIST'
 </dict></plist>
 PLIST
 
-# Exigence fixée sur l'identifiant : l'accès Accessibilité survit aux recompilations.
+# Exigence fixée sur l'identifiant : les autorisations survivent aux recompilations.
 codesign --force --sign - --identifier local.palette -r='designated => identifier "local.palette"' "$APP"
 echo "$APP prête"
 
