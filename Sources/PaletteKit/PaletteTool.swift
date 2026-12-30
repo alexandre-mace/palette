@@ -114,7 +114,7 @@ public final class PaletteTool: NSObject {
     private func closeAndPaste() {
         panel?.dismiss()
         guard Paster.allowed else {
-            log.notice("collage impossible sans l'accès Accessibilité : le contenu reste dans le presse-papiers")
+            log.notice("collage impossible sans autorisation : le contenu reste dans le presse-papiers")
             if !askedPermission { Paster.askPermission() }
             askedPermission = true
             return
@@ -236,11 +236,18 @@ public final class PaletteTool: NSObject {
 
     @objc private func toggleClicked() { toggle() }
 
-    @objc private func permissionClicked() { Paster.askPermission() }
-
-    @objc private func accessClicked() {
-        if let url = URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension") { NSWorkspace.shared.open(url) }
+    @objc private func permissionClicked() {
+        Paster.askPermission()
+        openPrivacy("?Privacy_Accessibility")
     }
+
+    private func openPrivacy(_ anchor: String = "") {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension" + anchor) {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    @objc private func accessClicked() { openPrivacy() }
 
     @objc private func retentionChosen(_ sender: NSMenuItem) {
         retention = sender.tag

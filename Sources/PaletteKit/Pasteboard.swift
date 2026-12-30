@@ -93,11 +93,19 @@ final class PasteboardWatcher {
 }
 
 enum Paster {
-    /// Coller, c'est envoyer ⌘V à l'app du dessous : macOS le réserve aux apps autorisées dans Accessibilité.
-    static var allowed: Bool { AXIsProcessTrusted() }
+    /// Coller, c'est envoyer ⌘V à l'app du dessous : macOS le réserve aux apps autorisées à contrôler tout
+    /// le Mac. Depuis macOS 27.3, `AXIsProcessTrusted` est vrai dès qu'une seule app est autorisée.
+    static var allowed: Bool { CGPreflightPostEventAccess() || trusted(prompt: false) }
 
-    static func askPermission() {
-        _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
+    /// Demande l'accès à macOS. Le refus est la réponse normale : l'utilisateur répond plus tard.
+    static func askPermission() { _ = trusted(prompt: true) }
+
+    private static func trusted(prompt: Bool) -> Bool {
+        var options: [CFString: Any] = [kAXTrustedCheckOptionPrompt.takeUnretainedValue(): prompt]
+        if #available(macOS 27.3, *) {
+            options[kAXTrustedCheckOptionTargetBundleIdentifier] = kAXTrustedCheckTargetAllApplications
+        }
+        return AXIsProcessTrustedWithOptions(options as CFDictionary)
     }
 
     static func write(_ text: String) {

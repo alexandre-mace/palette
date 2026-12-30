@@ -8,8 +8,10 @@ l'historique : une seule doit tourner à la fois.
 
 - **La fenêtre** (`PalettePanel.swift`) est un panneau qui prend le clavier sans activer l'app :
   celle du dessous reste devant et reçoit le collage. Elle se ferme dès qu'elle perd le clavier.
-- **Le collage** simule ⌘V, ce qui demande l'accès Accessibilité. Sans lui, le contenu reste dans
-  le presse-papiers et macOS propose de l'accorder, une fois par lancement.
+- **Le collage** simule ⌘V, ce qui demande le contrôle de tout le Mac. Depuis macOS 27.3, il ne s'accorde
+  plus dans « Accessibilité » mais dans « Ignorer les protections du système et des apps » ; choisir
+  des apps une à une ne suffit pas. Sans lui, le contenu reste dans le presse-papiers et macOS
+  propose de l'accorder, une fois par lancement.
 - **Les raccourcis** passent par Carbon, la seule API sans autorisation. macOS accepte d'enregistrer un
   raccourci déjà pris par une autre app, sans erreur : ⌘ Espace doit être libéré dans Raycast.
 - **L'historique** est dans `~/Library/Application Support/local.palette/` : lisible par le seul
