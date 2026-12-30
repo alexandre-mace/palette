@@ -365,7 +365,7 @@ final class PaletteModel: ObservableObject {
             new.state = .done(result.refused.isEmpty
                 ? "\(old.app.title) est à la corbeille" + (gone > 0 ? ", avec \(gone) de ses fichiers et dossiers." : ".")
                     + (kept > 0 ? " Gardés : \(kept)." : "")
-                : "\(old.app.title) est à la corbeille. macOS a refusé ces éléments, à supprimer dans le Finder.")
+                : "\(old.app.title) est à la corbeille. macOS te laisse jeter toi-même ces éléments protégés : ⌘↩ les montre dans le Finder.")
         }
         mode = .uninstall
         query = ""
@@ -378,14 +378,14 @@ final class PaletteModel: ObservableObject {
 
     private func revealInFinder() {
         guard let removal else { return }
-        let url: URL
+        let urls: [URL]
         switch removal.state {
-        case .ready: url = selection == 0 ? removal.app.url : removal.items[selection - 1].url
-        case .done where !removal.items.isEmpty: url = removal.items[max(selection, 1) - 1].url
+        case .ready: urls = [selection == 0 ? removal.app.url : removal.items[selection - 1].url]
+        case .done where !removal.items.isEmpty: urls = removal.items.map(\.url)
         default: return
         }
         close()
-        NSWorkspace.shared.activateFileViewerSelecting([url])
+        NSWorkspace.shared.activateFileViewerSelecting(urls)
     }
 
     private func attempt(_ change: () throws -> Void) {

@@ -259,7 +259,7 @@ private struct RemovalView: View {
         case .done(let text) where removal.items.isEmpty: Empty(text: text)
         case .done(let text):
             VStack(spacing: 0) {
-                Text(text).font(.system(size: 14)).padding(14)
+                Text(text).font(.system(size: 14)).multilineTextAlignment(.center).padding(14)
                 Divider()
                 list
             }

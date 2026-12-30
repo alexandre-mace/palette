@@ -84,6 +84,11 @@ struct Leftover: Identifiable, Equatable {
     let sure: Bool
     var size: Int64?
     var id: String { url.path }
+
+    /// macOS ne laisse que l'utilisateur jeter ces dossiers, à la main, dans le Finder.
+    static func isProtected(_ url: URL) -> Bool {
+        ["Containers", "Group Containers"].contains(url.deletingLastPathComponent().lastPathComponent)
+    }
 }
 
 struct Leftovers {
@@ -124,6 +129,8 @@ struct Leftovers {
     let others: [AppIdentity]
     var home = FileManager.default.homeDirectoryForCurrentUser
     var root = URL(fileURLWithPath: "/")
+    /// Les caches et fichiers temporaires que macOS range hors de Bibliothèque, dans /var/folders.
+    var temporary = [_CS_DARWIN_USER_CACHE_DIR, _CS_DARWIN_USER_TEMP_DIR].compactMap(Self.systemFolder)
 
     func find() -> [Leftover] {
         var found: [Leftover] = []
@@ -138,6 +145,12 @@ struct Leftovers {
                     }
                 }
             }
+        }
+        // Ces dossiers ont des centaines d'éléments : seuls ceux qui citent l'app sont comparés aux autres.
+        let ids = ([app.id] + app.nested).filter { !$0.isEmpty }
+        for url in temporary.flatMap(contents)
+        where ids.contains(where: { url.lastPathComponent.localizedCaseInsensitiveContains($0) }) && match(url) == true {
+            found.append(Leftover(url: url, place: "Temporaires", sure: true, size: Self.size(url)))
         }
         for name in app.names {
             for path in [".config/\(name)", ".\(name)"] {
@@ -210,12 +223,13 @@ struct Leftovers {
         return parts.count >= 3 ? String(parts[1]) : nil
     }
 
-    /// « .com.raycast.macos.backups », « SY64MV22J9.com.raycast.macos.shared », « com.raycast.macos.plist »…
+    /// « .com.raycast.macos.backups », « SY64MV22J9.com.raycast.macos.shared », « com.apple.WebKit.GPU+com.raycast.macos »…
     private static func stem(_ name: String) -> String {
         var name = name
         for ending in [".plist", ".savedState", ".binarycookies", ".log", ".kext", ".driver", ".prefPane", ".plugin"]
         where name.hasSuffix(ending) { name.removeLast(ending.count) }
         if name.hasPrefix(".") { name.removeFirst() }
+        if name.hasPrefix("com.apple.WebKit."), let plus = name.firstIndex(of: "+") { name = String(name[name.index(after: plus)...]) }
         if let team = name.range(of: #"^[A-Z0-9]{10}\."#, options: .regularExpression) { name.removeSubrange(team) }
         if name.hasPrefix("group.") { name.removeFirst(6) }
         return name
@@ -238,7 +252,10 @@ struct Leftovers {
             }
             guard !claimed else { return nil }
             if ofVendor, folded == parts.last || app.names.contains(folded) { return (url, true) }
-            let mine = name.lowercased() == app.id.lowercased() || (folded.count >= 5 && app.names.contains(folded))
+            // « SentryCrash/Raycast Accessibility » : un morceau de l'app, sauf si une autre app porte ce début de nom.
+            let part = app.names.contains { $0.count >= 5 && folded.hasPrefix($0 + " ") }
+                && !others.contains { $0.names.contains { folded.hasPrefix($0) } }
+            let mine = name.lowercased() == app.id.lowercased() || (folded.count >= 5 && app.names.contains(folded)) || part
             return mine ? (url, false) : nil
         }
     }
@@ -255,6 +272,11 @@ struct Leftovers {
     }
 
     // MARK: - Fichiers
+
+    private static func systemFolder(_ name: Int32) -> URL? {
+        var path = [CChar](repeating: 0, count: Int(PATH_MAX))
+        return confstr(name, &path, path.count) > 0 ? URL(fileURLWithPath: String(cString: path)) : nil
+    }
 
     private func contents(_ folder: URL) -> [URL] {
         ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).map(folder.appendingPathComponent)

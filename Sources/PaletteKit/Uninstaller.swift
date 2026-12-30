@@ -50,8 +50,9 @@ struct Uninstaller {
         result.trashed.append(app.url)
         for item in items where item.place == "Démarrage" { unload(item.url) }
         let left = items.map(\.url).filter { Self.exists($0) && !trash($0) }
-        // Le Finder suivrait un lien, et jetterait ce qu'il désigne.
-        let real = left.filter { !Self.isLink($0) }
+        // Le Finder suivrait un lien, et jetterait ce qu'il désigne. Un dossier protégé lui est refusé aussi,
+        // avec une alerte sans explication.
+        let real = left.filter { !Self.isLink($0) && !Leftover.isProtected($0) }
         if !real.isEmpty { trashWithFinder(real) }
         for item in items { Self.exists(item.url) ? result.refused.append(item.url) : result.trashed.append(item.url) }
         return result

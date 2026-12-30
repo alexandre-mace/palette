@@ -33,7 +33,8 @@ final class LeftoversTests: XCTestCase {
     }
 
     private func find(_ app: AppIdentity, others: [AppIdentity] = []) -> (sure: Set<String>, maybe: Set<String>) {
-        let found = Leftovers(app: app, others: others, home: home, root: root).find()
+        let found = Leftovers(app: app, others: others, home: home, root: root,
+                              temporary: [root.appendingPathComponent("var/C")]).find()
         let names = { (sure: Bool) in Set(found.filter { $0.sure == sure }.map { String($0.url.path.dropFirst(self.root.path.count + 1)) }) }
         return (names(true), names(false))
     }
@@ -92,6 +93,15 @@ final class LeftoversTests: XCTestCase {
         try FileManager.default.createSymbolicLink(at: version.appendingPathComponent("Fusée.app"), withDestinationURL: kept.url)
         let copy = AppIdentity(url: home.appendingPathComponent("Applications/Fusée.app"), id: kept.id, title: "Fusée", names: kept.names)
         XCTAssertEqual(find(copy, others: [kept]).sure, [])
+    }
+
+    func testTemporaryAndCrashFoldersAreFound() throws {
+        try add("var/C/com.fusee.macos/a", "var/C/com.apple.WebKit.GPU+com.fusee.macos/a", "var/C/com.apple.WebKit.GPU+com.autre.app/a",
+                "Users/moi/Library/Caches/SentryCrash/Fusée Accessibility/a", "Users/moi/Library/Caches/SentryCrash/Fusée Pro/a")
+        let fusee = try app("Fusée", "com.fusee.macos")
+        let found = find(fusee, others: [try app("Fusée Pro", "com.autre.fusee")])
+        XCTAssertEqual(found.sure, ["var/C/com.fusee.macos", "var/C/com.apple.WebKit.GPU+com.fusee.macos"])
+        XCTAssertEqual(found.maybe, ["Users/moi/Library/Caches/SentryCrash/Fusée Accessibility"])
     }
 
     func testSharedGroupsAndServicesAreNotChecked() throws {

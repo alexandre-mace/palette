@@ -51,6 +51,15 @@ final class UninstallerTests: XCTestCase {
         XCTAssertEqual(finder.map(\.lastPathComponent), ["Fusée.app"])
     }
 
+    func testAProtectedFolderIsReportedWithoutTheFinder() throws {
+        let container = root.appendingPathComponent("Group Containers/AB12CD34EF.com.fusee.macos")
+        try FileManager.default.createDirectory(at: container, withIntermediateDirectories: true)
+        refusing = [container.lastPathComponent]
+        let result = uninstaller().run(app, items: [Leftover(url: container, place: "Données partagées", sure: true)])
+        XCTAssertEqual(finder, [])
+        XCTAssertEqual(result.refused, [container])
+    }
+
     func testARefusedFileGoesThroughTheFinderAndIsReported() {
         refusing = ["données"]
         let result = uninstaller().run(app, items: items)
