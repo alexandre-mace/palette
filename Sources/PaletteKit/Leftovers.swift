@@ -186,7 +186,11 @@ struct Leftovers {
             let program = [job["Program"] as? String].compactMap { $0 } + (job["ProgramArguments"] as? [String] ?? [])
             if program.contains(where: { $0.hasPrefix(app.url.path + "/") }) { return true }
         }
-        let raw = url.lastPathComponent
+        return match(name: url.lastPathComponent)
+    }
+
+    /// Le nom entier : celui d'une clé ou d'un programme de fond peut contenir des « / ».
+    func match(name raw: String) -> Bool? {
         let name = Self.stem(raw)
         // Une autre app dont l'identifiant est aussi précis, ou une seconde copie de la même, garde ses fichiers.
         if others.contains(where: { owns($0, name) && !(owns(app, name) && $0.id.count < app.id.count) }) { return nil }

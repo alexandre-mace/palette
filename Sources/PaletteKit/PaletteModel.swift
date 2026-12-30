@@ -347,7 +347,8 @@ final class PaletteModel: ObservableObject {
         removal?.state = .working
         log.notice("désinstallation : \(current.app.id, privacy: .public), \(current.chosen.count) éléments")
         DispatchQueue.global(qos: .userInitiated).async {
-            let result = self.uninstaller.run(current.app, items: current.chosen, others: current.others)
+            let result = self.uninstaller.run(current.app, items: current.chosen, others: current.others,
+                                              kept: current.items.filter { !current.checked.contains($0.id) })
             DispatchQueue.main.async { self.finish(current, result) }
         }
     }

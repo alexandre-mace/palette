@@ -26,7 +26,7 @@ final class UninstallerTests: XCTestCase {
                     trash: { [unowned self] url in
                         !refusing.contains(url.lastPathComponent) && (try? FileManager.default.removeItem(at: url)) != nil
                     },
-                    detach: { [unowned self] app, _ in
+                    detach: { [unowned self] app, _, _ in
                         steps.append(FileManager.default.fileExists(atPath: app.url.path) ? "avant" : "trop tard")
                         return { [unowned self] in steps.append("après") }
                     },

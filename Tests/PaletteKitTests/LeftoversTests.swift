@@ -105,13 +105,24 @@ final class LeftoversTests: XCTestCase {
     }
 
     func testKeysOfTheAppOnly() throws {
-        let all = ["com.fusee.macos", "Fusée", "Fusée Safe Storage", "Fusée Pro Safe Storage", "com.autre.app", "ma-fusée"]
+        let all = ["com.fusee.macos", "Fusée", "Fusée Safe Storage", "Fusée Pro Safe Storage", "com.autre.app", "ma-fusée",
+                   "https://exemple.fr/fusée", "coffre/com.fusee.macos"]
             .map { KeychainKey(service: $0, account: "a") }
         let fusee = try app("Fusée", "com.fusee.macos"), pro = try app("Fusée Pro", "com.autre.fusee")
         let keys = { (others: [AppIdentity]) in Leftovers(app: fusee, others: others).keys(among: all).map(\.service) }
         XCTAssertEqual(keys([pro]), ["com.fusee.macos", "Fusée", "Fusée Safe Storage"])
         // Une seconde copie s'en sert encore.
         XCTAssertEqual(keys([AppIdentity(url: root, id: fusee.id, title: "Fusée", names: fusee.names)]), [])
+    }
+
+    func testBackgroundJobsOfTheAppOnly() throws {
+        let fusee = try app("Fusée", "com.fusee.macos"), pro = try app("Fusée Pro", "com.fusee.macos.pro")
+        let search = Leftovers(app: fusee, others: [pro], home: home, root: root, temporary: [])
+        let labels = ["com.fusee.macos.updater", "com.fusee.macos.helper", "com.fusee.macos.pro", "fusée", "com.autre.app"]
+        XCTAssertEqual(search.jobs(among: labels), ["com.fusee.macos.updater", "com.fusee.macos.helper"])
+        let plist = root.appendingPathComponent("a.plist")
+        try PropertyListSerialization.data(fromPropertyList: ["Label": "com.fusee.macos.helper"], format: .xml, options: 0).write(to: plist)
+        XCTAssertEqual(search.jobs(among: labels, kept: [plist]), ["com.fusee.macos.updater"])
     }
 
     func testSharedGroupsAndServicesAreNotChecked() throws {

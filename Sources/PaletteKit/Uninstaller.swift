@@ -30,7 +30,7 @@ struct Uninstaller {
     var quit: (AppIdentity) -> Bool = Self.quitApp
     var unload: (URL) -> Void = Self.unloadAgent
     var trash: (URL) -> Bool = { (try? FileManager.default.trashItem(at: $0, resultingItemURL: nil)) != nil }
-    var detach: (AppIdentity, [AppIdentity]) -> () -> Void = SystemTraces.detach
+    var detach: (AppIdentity, [AppIdentity], [URL]) -> () -> Void = SystemTraces.detach
     var erase: (KeychainKey) -> Bool = SystemTraces.delete
     /// Le Finder demande le mot de passe pour ce qui appartient au système.
     var trashWithFinder: ([URL]) -> Void = Self.askFinder
@@ -44,16 +44,16 @@ struct Uninstaller {
     }
 
     /// Hors du fil principal : le Finder peut attendre un mot de passe.
-    func run(_ app: AppIdentity, items chosen: [Leftover], others: [AppIdentity] = []) -> Result {
+    func run(_ app: AppIdentity, items chosen: [Leftover], others: [AppIdentity] = [], kept: [Leftover] = []) -> Result {
         guard quit(app) else {
             return Result(stopped: "\(app.title) ne s'est pas fermée. Quitte-la, puis recommence.")
         }
         let items = chosen.filter(\.keys.isEmpty)
         var result = Result()
-        let finishDetaching = detach(app, others)
+        let finishDetaching = detach(app, others, kept.filter { $0.place == "Démarrage" }.map(\.url))
         if !trash(app.url), !Self.isLink(app.url) { trashWithFinder([app.url]) }
         guard !Self.exists(app.url) else {
-            return Result(refused: [app.url], stopped: "macOS a refusé de retirer \(app.title). Ses fichiers n'ont pas été touchés.")
+            return Result(refused: [app.url], stopped: "macOS a refusé de retirer \(app.title). Ses fichiers n'ont pas été touchés, mais elle te redemandera ses autorisations.")
         }
         result.trashed.append(app.url)
         finishDetaching()

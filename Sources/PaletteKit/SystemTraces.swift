@@ -30,16 +30,18 @@ enum SystemTraces {
 
     /// À appeler tant que l'app est en place : macOS ne sait plus la désigner une fois jetée.
     /// Renvoie ce qui reste à faire quand elle est partie.
-    static func detach(_ app: AppIdentity, others: [AppIdentity]) -> () -> Void {
+    /// `kept` : les fichiers de démarrage que l'utilisateur a décochés, dont le programme continue.
+    static func detach(_ app: AppIdentity, others: [AppIdentity], kept: [URL]) -> () -> Void {
         // Une seconde copie garde ses autorisations et ses programmes de fond.
         let alone = !others.contains { $0.id.lowercased() == app.id.lowercased() }
         if alone { run("/usr/bin/tccutil", ["reset", "All", app.id]) }
+        // Sans monter un disque absent ni poser de question, pour les éléments des autres apps.
+        let quiet = UInt32(kLSSharedFileListNoUserInteraction | kLSSharedFileListDoNotMountVolumes)
         let logins = loginItems().filter { item in
-            let path = (LSSharedFileListItemCopyResolvedURL(item, 0, nil)?.takeRetainedValue() as URL?)?.path
+            let path = (LSSharedFileListItemCopyResolvedURL(item, quiet, nil)?.takeRetainedValue() as URL?)?.path
             return path.map { $0 == app.url.path || $0.hasPrefix(app.url.path + "/") } == true
         }
-        let search = Leftovers(app: app, others: others)
-        let jobs = alone ? labels().filter { search.match(URL(fileURLWithPath: "/" + $0)) == true } : []
+        let jobs = alone ? Leftovers(app: app, others: others).jobs(among: labels(), kept: kept) : []
         return {
             if let list = loginList() { logins.forEach { LSSharedFileListItemRemove(list, $0) } }
             jobs.forEach { run("/bin/launchctl", ["bootout", "gui/\(getuid())/\($0)"]) }
@@ -86,10 +88,19 @@ enum SystemTraces {
 }
 
 extension Leftovers {
+    /// Par identifiant seulement : un programme nommé « slack » tout court peut être à n'importe qui.
+    func jobs(among labels: [String], kept: [URL] = []) -> [String] {
+        let ids = ([app.id] + app.nested).map { $0.lowercased() }.filter { !$0.isEmpty }
+        let keptLabels = kept.compactMap { NSDictionary(contentsOf: $0)?["Label"] as? String }
+        return labels.filter { label in
+            ids.contains { label.lowercased().contains($0) } && !keptLabels.contains(label) && match(name: label) == true
+        }
+    }
+
     /// « com.raycast.macos », « Raycast » ou « Slack Safe Storage ». Une clé d'une autre app n'est jamais proposée.
     func keys(among all: [KeychainKey] = SystemTraces.allKeys()) -> [KeychainKey] {
         all.filter { key in
-            if match(URL(fileURLWithPath: "/").appendingPathComponent(key.service)) == true { return true }
+            if match(name: key.service) == true { return true }
             let folded = Matcher.fold(key.service)
             guard folded.hasSuffix(" safe storage") else { return false }
             let name = String(folded.dropLast(" safe storage".count))
