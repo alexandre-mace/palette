@@ -12,10 +12,15 @@ final class LeftoversTests: XCTestCase {
 
     override func tearDown() { try? FileManager.default.removeItem(at: root) }
 
-    private func app(_ name: String, _ id: String) throws -> AppIdentity {
+    private func app(_ name: String, _ id: String, bundleName: String? = nil, nested: String? = nil) throws -> AppIdentity {
         let url = root.appendingPathComponent("Applications/\(name).app")
         try FileManager.default.createDirectory(at: url.appendingPathComponent("Contents"), withIntermediateDirectories: true)
-        try (["CFBundleIdentifier": id, "CFBundleName": name] as NSDictionary).write(to: url.appendingPathComponent("Contents/Info.plist"))
+        try (["CFBundleIdentifier": id, "CFBundleName": bundleName ?? name] as NSDictionary).write(to: url.appendingPathComponent("Contents/Info.plist"))
+        if let nested {
+            let inner = url.appendingPathComponent("Contents/Helpers/a.app/Contents")
+            try FileManager.default.createDirectory(at: inner, withIntermediateDirectories: true)
+            try (["CFBundleIdentifier": nested] as NSDictionary).write(to: inner.appendingPathComponent("Info.plist"))
+        }
         return try XCTUnwrap(AppIdentity(full: url))
     }
 
@@ -64,6 +69,36 @@ final class LeftoversTests: XCTestCase {
         XCTAssertEqual(foundPro.sure, ["Users/moi/Library/Preferences/com.fusee.macos.pro.plist", "Users/moi/Library/Caches/Fusée Pro"])
     }
 
+    func testASecondCopyKeepsTheSharedData() throws {
+        try add("Users/moi/Library/Preferences/com.fusee.macos.plist", "Users/moi/Library/Application Support/Fusée/a")
+        let copy = try app("Fusée 2", "com.fusee.macos", bundleName: "Fusée")
+        let found = find(copy, others: [try app("Fusée", "com.fusee.macos")])
+        XCTAssertEqual(found.sure, [])
+        XCTAssertEqual(found.maybe, [])
+    }
+
+    func testSharedGroupsAndServicesAreNotChecked() throws {
+        try add("Users/moi/Library/Group Containers/UBF8T346G9.Office/a", "Users/moi/Library/Preferences/com.acme.updater.plist")
+        var word = try app("Word", "com.microsoft.Word")
+        word.groups = ["UBF8T346G9.Office"]
+        XCTAssertEqual(find(word).sure, [])
+        XCTAssertEqual(find(word).maybe, ["Users/moi/Library/Group Containers/UBF8T346G9.Office"])
+        let one = try app("Un", "com.acme.un", nested: "com.acme.updater")
+        XCTAssertEqual(find(one).sure, ["Users/moi/Library/Preferences/com.acme.updater.plist"])
+        XCTAssertEqual(find(one, others: [try app("Deux", "com.acme.deux")]).maybe, ["Users/moi/Library/Preferences/com.acme.updater.plist"])
+    }
+
+    func testNeighbouringProductsAndMakersAreNotChecked() throws {
+        try add("Users/moi/Library/Preferences/com.google.chrome.for.testing.plist", "Users/moi/Library/Preferences/com.google.Chrome.helper.plist",
+                "Users/moi/Library/Application Support/Suite/Deux/a", "Users/moi/Library/Application Support/Electron/a")
+        let chrome = find(try app("Google Chrome", "com.google.Chrome"))
+        XCTAssertEqual(chrome.sure, ["Users/moi/Library/Preferences/com.google.Chrome.helper.plist"])
+        XCTAssertEqual(chrome.maybe, ["Users/moi/Library/Preferences/com.google.chrome.for.testing.plist"])
+        let suite = find(try app("Suite", "com.suite.un"), others: [try app("Deux", "com.suite.deux")])
+        XCTAssertEqual(suite.sure, [])
+        XCTAssertEqual(find(try app("Truc", "com.truc.app", bundleName: "Electron")).sure, [])
+    }
+
     func testVendorFoldersAndLaunchAgents() throws {
         try add("Users/moi/Library/Application Support/Google/Chrome/a", "Users/moi/Library/Application Support/Google/Earth/a")
         let chrome = try app("Google Chrome", "com.google.Chrome")
@@ -87,7 +122,7 @@ final class LeftoversTests: XCTestCase {
     /// `PALETTE_LEFTOVERS=/Applications/X.app swift test --filter RealApp`.
     func testRealApp() throws {
         guard let paths = ProcessInfo.processInfo.environment["PALETTE_LEFTOVERS"] else { throw XCTSkip("PALETTE_LEFTOVERS absent") }
-        let all = Launcher.appURLs().compactMap(AppIdentity.init(brief:))
+        let all = Launcher.appURLs().map(AppIdentity.init(neighbour:))
         for path in paths.split(separator: ":") {
             let app = try XCTUnwrap(AppIdentity(full: URL(fileURLWithPath: String(path))))
             let start = Date()

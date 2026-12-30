@@ -66,6 +66,30 @@ final class UninstallerTests: XCTestCase {
         XCTAssertTrue(Uninstaller.canRemove(url, id: "com.x.y"))
     }
 
+    func testAnotherScreenNeverRemovesAnApp() throws {
+        let store = try ClipStore(folder: root.appendingPathComponent("base"))
+        try store.add(NewClip(kind: .text, text: "copie"))
+        let model = PaletteModel(store: store, usage: Usage(file: root.appendingPathComponent("usage.json")))
+        model.uninstaller = Uninstaller(quit: { _ in XCTFail("rien à désinstaller"); return false })
+        model.open(.clipboard)
+        // La recherche se termine après le départ de l'écran.
+        model.present(app, size: 1, items: items)
+        XCTAssertNil(model.removal)
+        _ = model.handle(.delete)
+        XCTAssertEqual(store.clips.count, 0)
+        XCTAssertEqual(left.count, 4)
+    }
+
+    func testARefusedLinkNeverSendsItsTarget() throws {
+        let link = root.appendingPathComponent("lien")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: items[0].url)
+        refusing = ["lien"]
+        let result = uninstaller().run(app, items: [Leftover(url: link, place: "Données", sure: true)])
+        XCTAssertEqual(finder, [])
+        XCTAssertEqual(result.refused, [link])
+        XCTAssertTrue(left.contains("réglages"))
+    }
+
     func testUncheckedFilesStay() throws {
         let model = PaletteModel(store: try ClipStore(folder: root.appendingPathComponent("base")),
                                  usage: Usage(file: root.appendingPathComponent("usage.json")))
@@ -82,6 +106,6 @@ final class UninstallerTests: XCTestCase {
         _ = model.handle(.delete)
         wait(for: [shown], timeout: 5)
         XCTAssertEqual(left, ["données", "base"])
-        XCTAssertEqual(model.removal?.state, .done("Fusée est à la corbeille, avec tous ses fichiers."))
+        XCTAssertEqual(model.removal?.state, .done("Fusée est à la corbeille, avec 1 de ses fichiers et dossiers. Gardés : 1."))
     }
 }

@@ -132,10 +132,7 @@ final class PaletteModel: ObservableObject {
     }
 
     private func removableSections() -> [Section<RootItem>] {
-        let apps = items.filter { item in
-            guard case .app(let url) = item.target, let app = AppIdentity(brief: url) else { return false }
-            return Uninstaller.canRemove(url, id: app.id)
-        }
+        let apps = items.filter(\.removable)
         let found = query.trimmingCharacters(in: .whitespaces).isEmpty
             ? apps.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
             : Launcher.search(query, in: apps, usage: usage)
@@ -228,7 +225,7 @@ final class PaletteModel: ObservableObject {
             guard let clip = selectedClip else { return true }
             attempt { try store.setPinned(clip.id, !clip.pinned) }
             refreshKeepingClip(clip.id)
-        case .delete where removal != nil: remove()
+        case .delete where mode == .uninstall: remove()
         case .delete:
             guard let clip = selectedClip else { return false }
             attempt { try store.delete(clip.id) }
@@ -238,21 +235,30 @@ final class PaletteModel: ObservableObject {
 
     // MARK: - Désinstallation
 
+    private var search = UUID()
+    private var removing = false
+
     private func choose(_ url: URL) {
-        guard let brief = AppIdentity(brief: url) else { return NSSound.beep() }
+        guard !removing, let brief = AppIdentity(brief: url) else { return NSSound.beep() }
         query = ""
+        let wanted = UUID()
+        search = wanted
         removal = Removal(app: brief)
         refresh()
         DispatchQueue.global(qos: .userInitiated).async {
             let app = AppIdentity(full: url) ?? brief
-            let others = Launcher.appURLs().filter { $0 != url }.compactMap(AppIdentity.init(brief:))
+            let others = Launcher.appURLs().filter { $0 != url }.map(AppIdentity.init(neighbour:))
             let items = Leftovers(app: app, others: others).find(), size = Leftovers.size(url)
-            DispatchQueue.main.async { self.present(app, size: size, items: items) }
+            DispatchQueue.main.async {
+                // L'utilisateur a pu revenir en arrière, ou choisir une autre app entre-temps.
+                guard self.search == wanted, self.mode == .uninstall, self.removal?.state == .searching else { return }
+                self.present(app, size: size, items: items)
+            }
         }
     }
 
     func present(_ app: AppIdentity, size: Int64?, items: [Leftover]) {
-        guard removal == nil || removal?.app.url == app.url else { return }
+        guard mode == .uninstall else { return }
         removal = Removal(app: app, appSize: size, items: items, checked: Set(items.filter(\.sure).map(\.id)), state: .ready)
         refresh()
     }
@@ -264,7 +270,8 @@ final class PaletteModel: ObservableObject {
     }
 
     private func remove() {
-        guard let current = removal, current.state == .ready else { return }
+        guard !removing, mode == .uninstall, let current = removal, current.state == .ready else { return }
+        removing = true
         removal?.state = .working
         log.notice("désinstallation : \(current.app.id, privacy: .public), \(current.chosen.count) éléments")
         DispatchQueue.global(qos: .userInitiated).async {
@@ -275,6 +282,7 @@ final class PaletteModel: ObservableObject {
 
     private func finish(_ old: Removal, _ result: Uninstaller.Result) {
         log.notice("désinstallation finie : \(result.trashed.count) à la corbeille, \(result.refused.count) refusés")
+        removing = false
         var new = old
         new.items = old.items.filter { result.refused.contains($0.url) }
         new.checked = []
@@ -282,7 +290,10 @@ final class PaletteModel: ObservableObject {
             new.state = .stopped(stopped)
         } else {
             items.removeAll { $0.id == "app:\(old.app.url.path)" }
-            new.state = .done(result.refused.isEmpty ? "\(old.app.title) est à la corbeille, avec tous ses fichiers."
+            let gone = result.trashed.count - 1, kept = old.items.count - old.checked.count
+            new.state = .done(result.refused.isEmpty
+                ? "\(old.app.title) est à la corbeille" + (gone > 0 ? ", avec \(gone) de ses fichiers et dossiers." : ".")
+                    + (kept > 0 ? " Gardés : \(kept)." : "")
                 : "\(old.app.title) est à la corbeille. macOS a refusé ces éléments, à supprimer dans le Finder.")
         }
         mode = .uninstall

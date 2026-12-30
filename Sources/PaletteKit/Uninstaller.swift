@@ -33,7 +33,8 @@ struct Uninstaller {
     static func canRemove(_ url: URL, id: String) -> Bool {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         return (url.path.hasPrefix("/Applications/") || url.path.hasPrefix(home + "/Applications/"))
-            && !id.lowercased().hasPrefix("com.apple.") && url.standardizedFileURL != Bundle.main.bundleURL.standardizedFileURL
+            // « local. » : nos outils partagent leurs réglages avec Tray.
+            && !id.lowercased().hasPrefix("com.apple.") && !id.hasPrefix("local.") && url.standardizedFileURL != Bundle.main.bundleURL.standardizedFileURL
     }
 
     /// Hors du fil principal : le Finder peut attendre un mot de passe.
@@ -42,22 +43,31 @@ struct Uninstaller {
             return Result(stopped: "\(app.title) ne s'est pas fermée. Quitte-la, puis recommence.")
         }
         var result = Result()
-        if !trash(app.url) { trashWithFinder([app.url]) }
+        if !trash(app.url), !Self.isLink(app.url) { trashWithFinder([app.url]) }
         guard !Self.exists(app.url) else {
             return Result(refused: [app.url], stopped: "macOS a refusé de retirer \(app.title). Ses fichiers n'ont pas été touchés.")
         }
         result.trashed.append(app.url)
         for item in items where item.place == "Démarrage" { unload(item.url) }
         let left = items.map(\.url).filter { Self.exists($0) && !trash($0) }
-        if !left.isEmpty { trashWithFinder(left) }
+        // Le Finder suivrait un lien, et jetterait ce qu'il désigne.
+        let real = left.filter { !Self.isLink($0) }
+        if !real.isEmpty { trashWithFinder(real) }
         for item in items { Self.exists(item.url) ? result.refused.append(item.url) : result.trashed.append(item.url) }
         return result
     }
 
-    private static func exists(_ url: URL) -> Bool { (try? url.checkResourceIsReachable()) == true }
+    /// Sans suivre les liens : un lien cassé existe.
+    private static func exists(_ url: URL) -> Bool { type(url) != nil }
+
+    private static func isLink(_ url: URL) -> Bool { type(url) == .typeSymbolicLink }
+
+    private static func type(_ url: URL) -> FileAttributeType? {
+        (try? FileManager.default.attributesOfItem(atPath: url.path))?[.type] as? FileAttributeType
+    }
 
     private static func quitApp(_ app: AppIdentity) -> Bool {
-        let running = { NSWorkspace.shared.runningApplications.filter { $0.bundleURL?.path.hasPrefix(app.url.path) == true } }
+        let running = { NSWorkspace.shared.runningApplications.filter { ($0.bundleURL?.path).map { $0 == app.url.path || $0.hasPrefix(app.url.path + "/") } == true } }
         // Jamais de force : l'app peut avoir un document à enregistrer.
         running().forEach { $0.terminate() }
         for _ in 0 ..< 50 where !running().isEmpty { Thread.sleep(forTimeInterval: 0.1) }

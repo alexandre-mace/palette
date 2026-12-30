@@ -26,12 +26,21 @@ struct AppIdentity {
 extension AppIdentity {
     /// L'identité sans ouvrir l'app : assez pour savoir si un fichier appartient à une autre app installée.
     init?(brief url: URL) {
-        guard let info = NSDictionary(contentsOf: url.appendingPathComponent("Contents/Info.plist")) as? [String: Any],
-              let id = info["CFBundleIdentifier"] as? String, id.contains(".") else { return nil }
+        self.init(neighbour: url)
+        guard id.contains(".") else { return nil }
+    }
+
+    /// Une autre app installée protège ses fichiers même sans identifiant lisible : il lui reste son nom.
+    init(neighbour url: URL) {
+        // Une app iPhone range la sienne un cran plus bas.
+        let info = ["Contents/Info.plist", "WrappedBundle/Info.plist"].lazy
+            .compactMap { NSDictionary(contentsOf: url.appendingPathComponent($0)) as? [String: Any] }.first ?? [:]
         let file = url.deletingPathExtension().lastPathComponent
-        self.init(url: url, id: id, title: Launcher.localizedName(url) ?? file)
+        self.init(url: url, id: info["CFBundleIdentifier"] as? String ?? "", title: Launcher.localizedName(url) ?? file)
         names = Set([file, info["CFBundleName"] as? String, info["CFBundleDisplayName"] as? String]
-            .compactMap { $0.map(Matcher.fold) }.filter { $0.count >= 3 })
+            .compactMap { $0.map(Matcher.fold) }
+            // Un nom laissé par l'outil qui a fabriqué l'app ne désigne pas celle-ci.
+            .filter { $0.count >= 3 && !["electron", "app", "application", "launcher", "helper", "updater"].contains($0) })
     }
 
     init?(full url: URL) {
@@ -154,12 +163,20 @@ struct Leftovers {
             if program.contains(where: { $0.hasPrefix(app.url.path + "/") }) { return true }
         }
         let raw = url.lastPathComponent
-        if app.groups.contains(raw) { return !others.contains { $0.vendor != nil && $0.vendor == app.vendor } }
         let name = Self.stem(raw)
-        if others.contains(where: { owns($0, name) && !(owns(app, name) && $0.id.count <= app.id.count) }) { return nil }
-        if owns(app, name) || app.nested.contains(where: { Self.belongs(name, to: $0) }) { return true }
+        // Une autre app dont l'identifiant est aussi précis, ou une seconde copie de la même, garde ses fichiers.
+        if others.contains(where: { owns($0, name) && !(owns(app, name) && $0.id.count < app.id.count) }) { return nil }
+        if owns(app, name) { return Self.isOwnPart(name, of: app.id) || app.nested.contains { Self.belongs(name, to: $0) } }
+        // Un service ou un dossier partagé peut servir à une autre app du même éditeur.
+        let alone = app.vendor != nil && !others.contains { $0.vendor == app.vendor }
+        if app.nested.contains(where: { Self.belongs(name, to: $0) }) { return alone }
+        if app.groups.contains(raw) { return false }
         let folded = Matcher.fold(name)
-        if app.names.contains(folded) { return others.contains { $0.names.contains(folded) } ? nil : true }
+        if app.names.contains(folded) {
+            if others.contains(where: { $0.names.contains(folded) }) { return nil }
+            // Le dossier d'un éditeur qui a d'autres apps, même si celle-ci porte son nom.
+            return !others.contains { Self.maker($0.id) == folded }
+        }
         // « Raycast Content Indexer » ou « Raycast_2026-12-02.ips ».
         if app.names.contains(where: { own in own.count >= 4 && [" ", "_", "-"].contains { folded.hasPrefix(own + $0) } }) {
             return others.contains { $0.names.contains { folded.hasPrefix($0) } } ? nil : false
@@ -172,7 +189,25 @@ struct Leftovers {
 
     private static func belongs(_ name: String, to id: String) -> Bool {
         let name = name.lowercased(), id = id.lowercased()
+        guard !id.isEmpty else { return false }
         return name == id || name.hasPrefix(id + ".")
+    }
+
+    /// « com.google.Chrome.helper » est à Chrome ; « com.google.chrome.for.testing » est une autre app.
+    private static func isOwnPart(_ name: String, of id: String) -> Bool {
+        guard name.count > id.count else { return true }
+        let part = name.dropFirst(id.count + 1).lowercased().split(separator: ".").first.map(String.init) ?? ""
+        return parts.contains(part) || UUID(uuidString: part) != nil
+    }
+
+    private static let parts: Set<String> = [
+        "helper", "shipit", "shared", "backups", "backup", "renderer", "agent", "daemon", "updater", "launcher",
+        "loginitem", "cache", "caches", "group", "extension", "hotkey", "settings", "savedstate", "service", "xpc",
+    ]
+
+    private static func maker(_ id: String) -> String? {
+        let parts = id.lowercased().split(separator: ".")
+        return parts.count >= 3 ? String(parts[1]) : nil
     }
 
     /// « .com.raycast.macos.backups », « SY64MV22J9.com.raycast.macos.shared », « com.raycast.macos.plist »…

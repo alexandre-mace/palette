@@ -54,6 +54,8 @@ struct RootItem {
     let target: Target
     let match: String
     let keywords: [String]
+    /// Vrai pour une app que la désinstallation peut retirer.
+    var removable = false
 }
 
 enum Launcher {
@@ -100,7 +102,8 @@ enum Launcher {
             // Deux apps du même nom (Numbers et Numbers Creator Studio) se distinguent par leur fichier.
             let title = titles[app.title]!.count > 1 ? app.file : app.title
             return RootItem(id: "app:\(app.url.path)", title: title, detail: "App", target: .app(app.url),
-                            match: Matcher.fold(title), keywords: title == app.file ? [] : [Matcher.fold(app.file)])
+                            match: Matcher.fold(title), keywords: title == app.file ? [] : [Matcher.fold(app.file)],
+                            removable: AppIdentity(brief: app.url).map { Uninstaller.canRemove(app.url, id: $0.id) } ?? false)
         }
     }
 
