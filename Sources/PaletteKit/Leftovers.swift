@@ -231,9 +231,15 @@ struct Leftovers {
         }
         return contents(folder).compactMap { url in
             let name = Self.stem(url.lastPathComponent), folded = Matcher.fold(name)
+            // Une seconde copie, ou une autre app de l'éditeur qui porte ce nom, garde ce dossier.
+            let claimed = others.contains { other in
+                other.id.lowercased() == app.id.lowercased() || other.names.contains(folded)
+                    || (Self.maker(other.id) == Self.maker(app.id) && other.id.lowercased().split(separator: ".").last.map(String.init) == folded)
+            }
+            guard !claimed else { return nil }
             if ofVendor, folded == parts.last || app.names.contains(folded) { return (url, true) }
             let mine = name.lowercased() == app.id.lowercased() || (folded.count >= 5 && app.names.contains(folded))
-            return mine && !others.contains { $0.names.contains(folded) } ? (url, false) : nil
+            return mine ? (url, false) : nil
         }
     }
 
@@ -241,9 +247,9 @@ struct Leftovers {
     private func casks() -> [URL] {
         contents(root.appendingPathComponent("opt/homebrew/Caskroom")).filter { cask in
             contents(cask).contains { version in
-                FileManager.default.fileExists(atPath: version.appendingPathComponent(app.url.lastPathComponent).path)
-                    || (try? FileManager.default.destinationOfSymbolicLink(
-                        atPath: version.appendingPathComponent(app.url.lastPathComponent).path)) == app.url.path
+                // Un lien vers cette app précise : une copie ailleurs, du même nom, n'est pas celle de Homebrew.
+                (try? FileManager.default.destinationOfSymbolicLink(
+                    atPath: version.appendingPathComponent(app.url.lastPathComponent).path)) == app.url.path
             }
         }
     }

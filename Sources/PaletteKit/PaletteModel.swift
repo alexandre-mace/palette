@@ -225,7 +225,9 @@ final class PaletteModel: ObservableObject {
             guard let clip = selectedClip else { return true }
             attempt { try store.setPinned(clip.id, !clip.pinned) }
             refreshKeepingClip(clip.id)
-        case .delete where mode == .uninstall: remove()
+        case .delete where mode == .uninstall:
+            guard removal != nil else { return false }
+            remove()
         case .delete:
             guard let clip = selectedClip else { return false }
             attempt { try store.delete(clip.id) }
@@ -297,6 +299,7 @@ final class PaletteModel: ObservableObject {
                 : "\(old.app.title) est à la corbeille. macOS a refusé ces éléments, à supprimer dans le Finder.")
         }
         mode = .uninstall
+        query = ""
         removal = new
         refresh()
         // L'app elle-même n'est plus dans la liste.

@@ -77,6 +77,23 @@ final class LeftoversTests: XCTestCase {
         XCTAssertEqual(found.maybe, [])
     }
 
+    func testASecondCopyKeepsTheVendorFolder() throws {
+        try add("Users/moi/Library/Application Support/Google/Chrome/a", "Users/moi/Library/Application Support/Acme/Studio/a")
+        let copy = find(try app("Google Chrome 2", "com.google.Chrome"), others: [try app("Google Chrome", "com.google.Chrome")])
+        XCTAssertEqual(copy.sure.union(copy.maybe), [])
+        let beta = find(try app("Studio bêta", "com.acme.beta", bundleName: "Studio"), others: [try app("Atelier", "com.acme.studio")])
+        XCTAssertEqual(beta.sure.union(beta.maybe), [])
+    }
+
+    func testHomebrewKeepsTheCopyItInstalled() throws {
+        let kept = try app("Fusée", "com.fusee.macos")
+        let version = root.appendingPathComponent("opt/homebrew/Caskroom/fusee/1.0")
+        try FileManager.default.createDirectory(at: version, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: version.appendingPathComponent("Fusée.app"), withDestinationURL: kept.url)
+        let copy = AppIdentity(url: home.appendingPathComponent("Applications/Fusée.app"), id: kept.id, title: "Fusée", names: kept.names)
+        XCTAssertEqual(find(copy, others: [kept]).sure, [])
+    }
+
     func testSharedGroupsAndServicesAreNotChecked() throws {
         try add("Users/moi/Library/Group Containers/UBF8T346G9.Office/a", "Users/moi/Library/Preferences/com.acme.updater.plist")
         var word = try app("Word", "com.microsoft.Word")
