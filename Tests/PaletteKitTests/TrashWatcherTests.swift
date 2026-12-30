@@ -7,7 +7,8 @@ final class TrashWatcherTests: XCTestCase {
     private var root: URL!
 
     override func setUpWithError() throws {
-        root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        // Le chemin réel, celui que donne la surveillance.
+        root = URL(fileURLWithPath: "/private" + files.temporaryDirectory.path).appendingPathComponent(UUID().uuidString)
         for name in ["Applications/Outils", ".Trash", "ailleurs"] {
             try files.createDirectory(at: root.appendingPathComponent(name), withIntermediateDirectories: true)
         }
@@ -44,12 +45,20 @@ final class TrashWatcherTests: XCTestCase {
         let watcher = watch { found = $0; reported.fulfill() }
         defer { watcher.stop() }
         try add("Applications/Lente.app", id: "com.essai.lente")
-        RunLoop.main.run(until: Date(timeIntervalSinceNow: 1.3))
+        // Plus long que le calme attendu : elle est déjà tenue pour complète.
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 3.5))
         try add("Applications/Lente.app/Contents/PlugIns/Partage.appex", id: "com.essai.lente.partage")
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 3.2))
         try move("Applications/Lente.app", ".Trash/Lente.app")
         wait(for: [reported], timeout: 8)
         XCTAssertEqual(found?.nested, ["com.essai.lente.partage"])
+    }
+
+    func testCopiesInsideItsOwnDataDoNotCount() {
+        let home = files.homeDirectoryForCurrentUser.path
+        let counts = [home + "/Library/Application Support/discord/app-0.0.429/Discord.app", home + "/.Trash/Discord.app",
+                      home + "/Downloads/Discord.app", "/Volumes/Disque/Discord.app"].map { TrashWatcher.isCopy(URL(fileURLWithPath: $0)) }
+        XCTAssertEqual(counts, [false, false, true, true])
     }
 
     func testNothingIsReportedOnceStopped() throws {

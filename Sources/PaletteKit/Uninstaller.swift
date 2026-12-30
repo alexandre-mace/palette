@@ -48,7 +48,7 @@ struct Uninstaller {
     func run(_ app: AppIdentity, items chosen: [Leftover], others: [AppIdentity] = [], kept: [Leftover] = []) -> Result {
         // L'utilisateur a pu la remettre en place, ou en installer une autre version, entre-temps.
         if app.trashed != nil, Self.exists(app.url) || hasCopy(app) {
-            return Result(stopped: "\(app.title) est de nouveau installée. Ses fichiers n'ont pas été touchés.")
+            return Result(stopped: "Une autre copie de \(app.title) est sur le Mac. Ses fichiers n'ont pas été touchés.")
         }
         guard quit(app) else {
             return Result(stopped: "\(app.title) ne s'est pas fermée. Quitte-la, puis recommence.")

@@ -180,8 +180,9 @@ public final class PaletteTool: NSObject {
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let found = PaletteModel.leftovers(of: app) else { return }
             DispatchQueue.main.async {
-                self?.offers.append(found)
-                self?.offerNext()
+                guard let self, self.cleansTrashed else { return }
+                self.offers.append(found)
+                self.offerNext()
             }
         }
     }

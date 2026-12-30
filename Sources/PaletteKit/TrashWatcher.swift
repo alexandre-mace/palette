@@ -53,8 +53,14 @@ final class TrashWatcher {
     /// Une autre copie, où qu'elle soit : ses fichiers servent encore.
     static func hasCopy(_ app: AppIdentity) -> Bool {
         NSWorkspace.shared.urlsForApplications(withBundleIdentifier: app.id).contains {
-            !isTrash($0) && FileManager.default.fileExists(atPath: $0.path)
+            isCopy($0) && FileManager.default.fileExists(atPath: $0.path)
         }
+    }
+
+    /// Discord et Battle.net rangent des copies d'eux-mêmes dans leurs données : ce sont des restes.
+    static func isCopy(_ url: URL) -> Bool {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        return !isTrash(url) && !url.path.hasPrefix(home + "/Library/") && !url.path.hasPrefix("/Library/")
     }
 
     func start() {
@@ -64,11 +70,12 @@ final class TrashWatcher {
             self.learn(settled: true)
         }
         var context = FSEventStreamContext(version: 0, info: Unmanaged.passUnretained(self).toOpaque(), retain: nil, release: nil, copyDescription: nil)
-        let changed: FSEventStreamCallback = { _, info, _, _, _, _ in
-            info.map { Unmanaged<TrashWatcher>.fromOpaque($0).takeUnretainedValue().check() }
+        let changed: FSEventStreamCallback = { _, info, _, paths, _, _ in
+            let paths = Unmanaged<CFArray>.fromOpaque(paths).takeUnretainedValue() as? [String] ?? []
+            info.map { Unmanaged<TrashWatcher>.fromOpaque($0).takeUnretainedValue().check(paths) }
         }
         stream = FSEventStreamCreate(nil, changed, &context, folders.map(\.path) as CFArray,
-                                     FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 1, FSEventStreamCreateFlags(kFSEventStreamCreateFlagNone))
+                                     FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 1, FSEventStreamCreateFlags(kFSEventStreamCreateFlagUseCFTypes))
         guard let stream else { return log.error("corbeille : surveillance impossible") }
         FSEventStreamSetDispatchQueue(stream, queue)
         FSEventStreamStart(stream)
@@ -88,7 +95,9 @@ final class TrashWatcher {
     }
 
     /// Sur `queue`. Les apps absentes sont revues un peu plus tard, avant de conclure.
-    private func check() {
+    private func check(_ paths: [String]) {
+        // Un gros fichier ne se signale qu'une fois copié : l'app qui le reçoit sera relue.
+        for path in known.keys where paths.contains(where: { $0.hasPrefix(path + "/") }) { known[path]?.settled = false }
         let missing = known.filter { FileNumber($0.value.app.url) == nil }.map(\.key)
         learn(settled: false)
         changes += 1
