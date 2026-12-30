@@ -54,6 +54,7 @@ final class KeyboardLock: ObservableObject {
             (workspace, NSWorkspace.willSleepNotification), (workspace, NSWorkspace.screensDidSleepNotification),
             (workspace, NSWorkspace.sessionDidResignActiveNotification),
             (.default, NSApplication.didChangeScreenParametersNotification),
+            (DistributedNotificationCenter.default(), .init("com.apple.screenIsLocked")),
         ]
         observers = events.map { center, name in
             (center, center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in self?.stop() })
