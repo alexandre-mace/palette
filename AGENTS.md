@@ -28,10 +28,13 @@ l'historique : une seule doit tourner à la fois.
   partie (`Uninstaller.swift`). macOS réserve `Containers` et `Group Containers` à l'utilisateur : même le
   Finder refuse de les jeter pour nous, donc la fenêtre les montre et il les jette à la main.
   `SystemTraces.swift` retire l'ouverture à la connexion, les programmes de fond et les autorisations
-  (`tccutil` ne marche que tant que l'app est en place). Les clés du trousseau sont effacées pour de bon :
+  (`tccutil` ne connaît que les apps présentes : une app vide du même identifiant la remplace un instant). Les clés du trousseau sont effacées pour de bon :
   elles ne sont donc jamais cochées d'avance. `Leftovers.swift` coche ce qui porte l'identifiant ou le nom
   exact de l'app, montre le reste sans le cocher, et écarte ce qui revient à une autre app installée. Une règle se juge sur
   de vraies apps, sans rien supprimer : `PALETTE_LEFTOVERS=/Applications/X.app swift test --filter RealApp`.
+- **Une app jetée à la corbeille** (`TrashWatcher.swift`) ouvre la fenêtre sur ses restes. macOS interdit de lire la
+  corbeille : on retient le numéro de fichier de chaque app, et `fsgetpath` dit où elle est partie. Une app mise à
+  jour, déplacée ou effacée n'ouvre rien. L'interrupteur est dans le menu.
 - **La traduction** (`Translator.swift`) est celle de macOS, sur le Mac, avec la stratégie `highFidelity` : ses
   langues sont celles déjà téléchargées, et l'autre stratégie en demande d'autres. ⌃⌥T part du texte
   sélectionné quand l'app du dessous le donne. Google n'est ouvert que sur ⇧↩.

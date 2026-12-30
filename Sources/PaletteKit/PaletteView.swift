@@ -30,7 +30,7 @@ struct PaletteView: View {
                 .buttonStyle(.plain).foregroundStyle(.secondary).help("Revenir")
             }
             if let removal = model.removal {
-                Text("Désinstaller \(removal.app.title)").font(.system(size: 20)).frame(maxWidth: .infinity, alignment: .leading)
+                Text(removal.app.trashed == nil ? "Désinstaller \(removal.app.title)" : "Nettoyer les restes de \(removal.app.title)").font(.system(size: 20)).frame(maxWidth: .infinity, alignment: .leading)
             } else if model.mode == .speed {
                 Text(model.mode.title).font(.system(size: 20)).frame(maxWidth: .infinity, alignment: .leading)
             } else {
@@ -278,8 +278,8 @@ private struct RemovalView: View {
         Results(model: model) {
             if removal.state == .ready {
                 SectionTitle(title: "App")
-                row(0, icon: { Image(nsImage: NSWorkspace.shared.icon(forFile: removal.app.url.path)).resizable().frame(width: 22, height: 22) },
-                    title: removal.app.title, detail: removal.app.url.path, size: removal.appSize)
+                row(0, icon: { Image(nsImage: NSWorkspace.shared.icon(forFile: (removal.app.trashed ?? removal.app.url).path)).resizable().frame(width: 22, height: 22) },
+                    title: removal.app.title, detail: removal.app.trashed == nil ? removal.app.url.path : "Déjà à la corbeille", size: removal.appSize)
             }
             ForEach(["Ses fichiers", "Peut-être à elle, à vérifier", "Effacé pour de bon, sans passer par la corbeille"], id: \.self) { title in
                 let part = Array(removal.items.enumerated()).filter { section($0.element) == title }
@@ -564,28 +564,34 @@ private struct Footer: View {
         case .root, .clipboard, .translate, .speed: ""
         case .emoji: model.selectedEmoji?.label ?? ""
         case .lucide: model.selectedIcon?.name ?? ""
-        case .uninstall: model.removal.map { $0.state == .ready ? "\($0.chosen.count + 1) éléments, \(fileSize($0.bytes))" : "" } ?? ""
+        case .uninstall: model.removal.map { $0.state == .ready ? footer($0) : "" } ?? ""
         }
+    }
+
+    private func footer(_ removal: Removal) -> String {
+        let count = removal.chosen.count + (removal.app.trashed == nil ? 1 : 0)
+        return "\(count) élément\(count > 1 ? "s" : ""), \(fileSize(removal.bytes))"
     }
 
     private var hints: [(label: String, key: String)] {
         switch model.mode {
-        case .root: [("Ouvrir", "↩")]
+        case .root: return [("Ouvrir", "↩")]
         case .clipboard:
-            [("Coller", "↩"), ("Texte brut", "⇧↩"), ("Copier", "⌘↩"), (model.selectedClip?.pinned == true ? "Retirer" : "Favori", "⌘P"),
+            return [("Coller", "↩"), ("Texte brut", "⇧↩"), ("Copier", "⌘↩"), (model.selectedClip?.pinned == true ? "Retirer" : "Favori", "⌘P"),
              ("Supprimer", "⌘⌫"), ("Filtrer", "⇥")]
-        case .emoji: [("Coller", "↩"), ("Copier", "⌘↩")]
-        case .translate: [("Coller", "↩"), ("Copier", "⌘↩"), ("Inverser", "⇥"), ("Google Traduction", "⇧↩")]
-        case .speed: model.speed == .running ? [("Revenir", "esc")] : [("Recommencer", "↩"), ("Copier", "⌘↩")]
+        case .emoji: return [("Coller", "↩"), ("Copier", "⌘↩")]
+        case .translate: return [("Coller", "↩"), ("Copier", "⌘↩"), ("Inverser", "⇥"), ("Google Traduction", "⇧↩")]
+        case .speed: return model.speed == .running ? [("Revenir", "esc")] : [("Recommencer", "↩"), ("Copier", "⌘↩")]
         case .uninstall:
-            switch model.removal?.state {
+            let back = (model.removal?.app.trashed == nil ? "Revenir" : "Fermer", "esc")
+            return switch model.removal?.state {
             case nil: [("Voir ses fichiers", "↩")]
             case .ready: [("Cocher", "↩"), ("Montrer", "⌘↩"), ("Mettre à la corbeille", "⌘⌫")]
-            case .done where model.removal?.items.isEmpty == false: [("Montrer", "⌘↩"), ("Revenir", "esc")]
-            case .searching, .stopped, .done: [("Revenir", "esc")]
+            case .done where model.removal?.items.isEmpty == false: [("Montrer", "⌘↩"), back]
+            case .searching, .stopped, .done: [back]
             case .working: []
             }
-        case .lucide: [("Coller le composant", "↩"), ("Coller le nom", "⇧↩"), ("Copier le SVG", "⌘↩")]
+        case .lucide: return [("Coller le composant", "↩"), ("Coller le nom", "⇧↩"), ("Copier le SVG", "⌘↩")]
         }
     }
 }

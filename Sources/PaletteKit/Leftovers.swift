@@ -12,6 +12,8 @@ struct AppIdentity {
     var nested: [String] = []
     /// Les dossiers partagés qu'elle déclare dans sa signature.
     var groups: Set<String> = []
+    /// Où elle est dans la corbeille, quand l'utilisateur l'a jetée lui-même.
+    var trashed: URL?
 
     /// « com.raycast » pour com.raycast.macos ; nil quand il ne désigne pas un seul éditeur.
     var vendor: String? {

@@ -1,0 +1,99 @@
+// Repère une app que l'utilisateur vient de mettre à la corbeille, pour proposer de nettoyer ses restes.
+import AppKit
+
+/// macOS interdit de lire la corbeille, mais dit où se trouve un fichier dont on connaît le numéro. On retient donc
+/// celui de chaque app : une app jetée se distingue ainsi d'une app mise à jour, déplacée ou effacée.
+final class TrashWatcher {
+    private struct Known {
+        let app: AppIdentity
+        let file: FileNumber
+    }
+
+    struct FileNumber: Equatable {
+        let volume: fsid_t
+        let inode: UInt64
+
+        init?(_ url: URL) {
+            var file = stat(), disk = statfs()
+            guard lstat(url.path, &file) == 0, statfs(url.path, &disk) == 0 else { return nil }
+            (volume, inode) = (disk.f_fsid, UInt64(file.st_ino))
+        }
+
+        /// Où il se trouve maintenant, corbeille comprise ; nil s'il n'existe plus.
+        var url: URL? {
+            var volume = volume, path = [CChar](repeating: 0, count: Int(PATH_MAX))
+            return fsgetpath(&path, path.count, &volume, inode) > 0 ? URL(fileURLWithPath: String(cString: path)) : nil
+        }
+
+        static func == (a: Self, b: Self) -> Bool { a.inode == b.inode && a.volume.val == b.volume.val }
+    }
+
+    /// Appelé hors du fil principal.
+    var onTrash: (AppIdentity) -> Void = { _ in }
+    var folders = [URL(fileURLWithPath: "/Applications"),
+                   FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications")]
+    var isTrash: (URL) -> Bool = { $0.pathComponents.contains(".Trash") || $0.pathComponents.contains(".Trashes") }
+    var canRemove: (URL, String) -> Bool = { Uninstaller.canRemove($0, id: $1) }
+    /// Une mise à jour jette parfois l'ancienne version juste avant de poser la nouvelle.
+    var patience = 2.0
+
+    private let queue = DispatchQueue(label: "local.palette.trash", qos: .utility)
+    private var known: [String: Known] = [:]
+    private var stream: FSEventStreamRef?
+
+    deinit { stop() }
+
+    func start() {
+        guard stream == nil else { return }
+        queue.async {
+            self.known = [:]
+            self.learn()
+        }
+        var context = FSEventStreamContext(version: 0, info: Unmanaged.passUnretained(self).toOpaque(), retain: nil, release: nil, copyDescription: nil)
+        let changed: FSEventStreamCallback = { _, info, _, _, _, _ in
+            info.map { Unmanaged<TrashWatcher>.fromOpaque($0).takeUnretainedValue().check() }
+        }
+        stream = FSEventStreamCreate(nil, changed, &context, folders.map(\.path) as CFArray,
+                                     FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 1, FSEventStreamCreateFlags(kFSEventStreamCreateFlagNone))
+        guard let stream else { return log.error("corbeille : surveillance impossible") }
+        FSEventStreamSetDispatchQueue(stream, queue)
+        FSEventStreamStart(stream)
+    }
+
+    func stop() {
+        guard let stream else { return }
+        FSEventStreamStop(stream)
+        FSEventStreamInvalidate(stream)
+        FSEventStreamRelease(stream)
+        self.stream = nil
+    }
+
+    /// Sur `queue`. Les apps absentes sont revues un peu plus tard, avant de conclure.
+    private func check() {
+        let missing = known.filter { FileNumber($0.value.app.url) == nil }.map(\.key)
+        learn()
+        guard !missing.isEmpty else { return }
+        queue.asyncAfter(deadline: .now() + patience) { [weak self] in missing.forEach { self?.conclude($0) } }
+    }
+
+    private func conclude(_ path: String) {
+        guard let old = known[path], FileNumber(old.app.url) == nil else { return }
+        known[path] = nil
+        // Une copie ailleurs, ou une app déplacée dans un autre dossier, garde ses fichiers.
+        guard let place = old.file.url, isTrash(place),
+              !known.values.contains(where: { $0.app.id.lowercased() == old.app.id.lowercased() }) else { return }
+        log.notice("app jetée à la corbeille : \(old.app.id, privacy: .public)")
+        var app = old.app
+        app.trashed = place
+        onTrash(app)
+    }
+
+    /// Retient les apps nouvelles ou remplacées. Celles qui manquent restent, pour être reconnues.
+    private func learn() {
+        for url in folders.flatMap({ Launcher.bundles(in: $0, depth: 2) }) {
+            guard let file = FileNumber(url), known[url.path]?.file != file,
+                  let brief = AppIdentity(brief: url), canRemove(url, brief.id) else { continue }
+            known[url.path] = Known(app: AppIdentity(full: url) ?? brief, file: file)
+        }
+    }
+}

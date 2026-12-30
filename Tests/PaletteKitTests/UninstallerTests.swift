@@ -95,6 +95,35 @@ final class UninstallerTests: XCTestCase {
         XCTAssertEqual(result.refused, [])
     }
 
+    func testAnAppAlreadyInTheTrashOnlyLosesItsFiles() throws {
+        let bin = root.appendingPathComponent(".Trash")
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        app.trashed = bin.appendingPathComponent("Fusée.app")
+        // Remise en place avant la validation : rien ne bouge.
+        XCTAssertNotNil(uninstaller().run(app, items: items).stopped)
+        XCTAssertEqual(left.count, 4)
+        try FileManager.default.moveItem(at: app.url, to: app.trashed!)
+        XCTAssertNil(uninstaller().run(app, items: items).stopped)
+        XCTAssertEqual(left, [".Trash"])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: app.trashed!.path))
+    }
+
+    func testAnOfferIgnoresAKeyMeantForTheFinder() throws {
+        let model = PaletteModel(store: try ClipStore(folder: root.appendingPathComponent("base")),
+                                 usage: Usage(file: root.appendingPathComponent("usage.json")))
+        model.uninstaller = uninstaller()
+        var closed = false
+        model.close = { closed = true }
+        app.trashed = root.appendingPathComponent(".Trash/Fusée.app")
+        model.offer(Removal(app: app, items: items, checked: Set(items.map(\.id)), state: .ready))
+        XCTAssertTrue(model.handle(.delete))
+        XCTAssertEqual(model.removal?.state, .ready)
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 1.1))
+        _ = model.handle(.escape)
+        XCTAssertTrue(closed)
+        XCTAssertEqual(left.count, 4)
+    }
+
     func testAppleAppsAreNotOffered() {
         let url = URL(fileURLWithPath: "/Applications/Safari.app")
         XCTAssertFalse(Uninstaller.canRemove(url, id: "com.apple.Safari"))

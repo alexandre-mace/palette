@@ -42,6 +42,7 @@ final class PaletteModel: ObservableObject {
     var emptyHistory: () -> String = { "Ce que tu copies apparaîtra ici" }
     /// Remontre la fenêtre, fermée par une demande de mot de passe.
     var reopen: () -> Void = {}
+    var onClosed: () -> Void = {}
     var uninstaller = Uninstaller()
     var translate = Translator.translate
     /// Le texte sélectionné dans l'app du dessous, à traduire d'office.
@@ -88,10 +89,13 @@ final class PaletteModel: ObservableObject {
     }
 
     /// La fenêtre s'est fermée : un test de débit n'a plus personne à qui répondre.
-    func closed() { cancelMeasure() }
+    func closed() {
+        cancelMeasure()
+        onClosed()
+    }
 
     func goBack() {
-        if removal != nil { return show(.uninstall) }
+        if let removal { return removal.app.trashed == nil ? show(.uninstall) : close() }
         guard mode != .root, cameFromRoot else { return close() }
         cameFromRoot = false
         show(.root)
@@ -224,6 +228,7 @@ final class PaletteModel: ObservableObject {
 
     /// Vrai quand la touche a servi ; sinon elle va au champ de recherche.
     func handle(_ key: Key) -> Bool {
+        if Date() < deaf, mode == .uninstall { return true }
         switch key {
         case .up: selection = Grid.move(selection, rows: rows, by: -1)
         case .down: selection = Grid.move(selection, rows: rows, by: 1)
@@ -307,7 +312,11 @@ final class PaletteModel: ObservableObject {
     // MARK: - Désinstallation
 
     private var search = UUID()
-    private var removing = false
+    private(set) var removing = false
+    /// Les apps retirées d'ici : leur arrivée dans la corbeille n'est pas une nouvelle.
+    private var removed = Set<String>()
+    /// La fenêtre s'est ouverte seule : une touche déjà partie vers le Finder ne doit rien jeter.
+    private var deaf = Date.distantPast
 
     private func choose(_ url: URL) {
         guard !removing, let brief = AppIdentity(brief: url) else { return NSSound.beep() }
@@ -335,6 +344,27 @@ final class PaletteModel: ObservableObject {
         refresh()
     }
 
+    /// Vrai une seule fois, pour une app retirée depuis cette fenêtre.
+    func isRemoved(_ app: AppIdentity) -> Bool { removed.remove(app.url.path) != nil }
+
+    /// Les restes d'une app que l'utilisateur vient de jeter lui-même : nil quand il n'y a rien à lui proposer.
+    static func leftovers(of app: AppIdentity) -> Removal? {
+        let others = Launcher.appURLs().map(AppIdentity.init(neighbour:))
+        let search = Leftovers(app: app, others: others)
+        let items = search.find()
+        guard items.contains(where: \.sure) else { return nil }
+        return Removal(app: app, items: items + [Leftovers.row(for: search.keys(), of: app)].compactMap { $0 }, others: others,
+                       checked: Set(items.filter(\.sure).map(\.id)), state: .ready)
+    }
+
+    /// Ouvre la fenêtre sur ses restes.
+    func offer(_ found: Removal) {
+        open(.uninstall)
+        removal = found
+        deaf = Date(timeIntervalSinceNow: 1)
+        refresh()
+    }
+
     /// Coche ou décoche. La première ligne est l'app, toujours retirée.
     func toggleLeftover() {
         guard removal?.state == .ready, selection > 0, let item = removal?.items[selection - 1] else { return }
@@ -344,6 +374,7 @@ final class PaletteModel: ObservableObject {
     private func remove() {
         guard !removing, mode == .uninstall, let current = removal, current.state == .ready else { return }
         removing = true
+        if current.app.trashed == nil { removed.insert(current.app.url.path) }
         removal?.state = .working
         log.notice("désinstallation : \(current.app.id, privacy: .public), \(current.chosen.count) éléments")
         DispatchQueue.global(qos: .userInitiated).async {
@@ -361,6 +392,7 @@ final class PaletteModel: ObservableObject {
         new.checked = []
         if let stopped = result.stopped {
             new.state = .stopped(stopped)
+            removed.remove(old.app.url.path)
         } else {
             items.removeAll { $0.id == "app:\(old.app.url.path)" }
             let gone = result.trashed.count - 1, kept = old.items.count - old.checked.count
@@ -387,7 +419,7 @@ final class PaletteModel: ObservableObject {
         guard let removal else { return }
         let urls: [URL]
         switch removal.state {
-        case .ready: urls = [selection == 0 ? removal.app.url : removal.items[selection - 1].url]
+        case .ready: urls = [selection == 0 ? removal.app.trashed ?? removal.app.url : removal.items[selection - 1].url]
         case .done where !removal.items.isEmpty: urls = removal.items.map(\.url)
         default: return
         }

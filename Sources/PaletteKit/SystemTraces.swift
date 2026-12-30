@@ -28,25 +28,50 @@ enum SystemTraces {
 
     // MARK: - Démarrage et autorisations
 
-    /// À appeler tant que l'app est en place : macOS ne sait plus la désigner une fois jetée.
-    /// Renvoie ce qui reste à faire quand elle est partie.
+    /// À appeler tant que l'app est en place : son ouverture à la connexion s'y rattache encore. Renvoie ce qui reste à faire quand elle est partie.
     /// `kept` : les fichiers de démarrage que l'utilisateur a décochés, dont le programme continue.
     static func detach(_ app: AppIdentity, others: [AppIdentity], kept: [URL]) -> () -> Void {
         // Une seconde copie garde ses autorisations et ses programmes de fond.
         let alone = !others.contains { $0.id.lowercased() == app.id.lowercased() }
-        if alone { run("/usr/bin/tccutil", ["reset", "All", app.id]) }
         // Sans monter un disque absent ni poser de question, pour les éléments des autres apps.
         let quiet = UInt32(kLSSharedFileListNoUserInteraction | kLSSharedFileListDoNotMountVolumes)
         let logins = loginItems().filter { item in
             let path = (LSSharedFileListItemCopyResolvedURL(item, quiet, nil)?.takeRetainedValue() as URL?)?.path
-            return path.map { $0 == app.url.path || $0.hasPrefix(app.url.path + "/") } == true
+            // Une app déjà jetée ne laisse que son nom.
+            guard let path else { return app.trashed != nil && isNamed(item, after: app) }
+            return path == app.url.path || path.hasPrefix(app.url.path + "/")
         }
         let jobs = alone ? Leftovers(app: app, others: others).jobs(among: labels(), kept: kept) : []
         return {
             if let list = loginList() { logins.forEach { LSSharedFileListItemRemove(list, $0) } }
             jobs.forEach { run("/bin/launchctl", ["bootout", "gui/\(getuid())/\($0)"]) }
+            if alone { resetPermissions(app.id) }
             log.notice("démarrage : \(logins.count) ouverture à la connexion et \(jobs.count) programmes de fond retirés")
         }
+    }
+
+    private static func isNamed(_ item: LSSharedFileListItem, after app: AppIdentity) -> Bool {
+        let name = LSSharedFileListItemCopyDisplayName(item).takeRetainedValue() as String
+        return name == app.url.deletingPathExtension().lastPathComponent
+    }
+
+    /// `tccutil` ne connaît que les apps présentes : une app vide, du même identifiant, prend sa place un instant.
+    static func resetPermissions(_ id: String) {
+        let files = FileManager.default
+        // macOS n'enregistre pas une app rangée dans un dossier temporaire.
+        let double = files.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("local.palette/\(UUID().uuidString).app")
+        defer { try? files.removeItem(at: double) }
+        do {
+            let contents = double.appendingPathComponent("Contents")
+            try files.createDirectory(at: contents.appendingPathComponent("MacOS"), withIntermediateDirectories: true)
+            try files.copyItem(atPath: "/usr/bin/true", toPath: contents.path + "/MacOS/vide")
+            let info = ["CFBundleIdentifier": id, "CFBundlePackageType": "APPL", "CFBundleName": "vide", "CFBundleExecutable": "vide"]
+            try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+                .write(to: contents.appendingPathComponent("Info.plist"))
+        } catch { return log.error("autorisations : \(error.localizedDescription, privacy: .public)") }
+        LSRegisterURL(double as CFURL, true)
+        run("/usr/bin/tccutil", ["reset", "All", id])
     }
 
     // L'API est ancienne, mais la nouvelle ne laisse une app gérer que ses propres éléments,

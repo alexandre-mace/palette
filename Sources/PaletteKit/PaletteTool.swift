@@ -24,6 +24,9 @@ public final class PaletteTool: NSObject {
     /// Le domaine de l'app autonome, pour que les réglages soient les mêmes dans les deux apps.
     private let defaults = UserDefaults(suiteName: "local.palette") ?? .standard
     private let watcher = PasteboardWatcher()
+    private let trash = TrashWatcher()
+    /// Les apps jetées, tant que la fenêtre sert à autre chose.
+    private var offers: [Removal] = []
     private let hotKeys = HotKeys()
     private let speedTest = SpeedTest()
     private let keyboard = KeyboardLock()
@@ -38,6 +41,12 @@ public final class PaletteTool: NSObject {
     public private(set) var enabled: Bool {
         get { defaults.object(forKey: "recording") as? Bool ?? true }
         set { defaults.set(newValue, forKey: "recording") }
+    }
+
+    /// Vrai quand une app mise à la corbeille ouvre la fenêtre sur ses restes.
+    private var cleansTrashed: Bool {
+        get { defaults.object(forKey: "cleansTrashed") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "cleansTrashed") }
     }
 
     private var retention: Int {
@@ -80,6 +89,17 @@ public final class PaletteTool: NSObject {
         watcher.isExcluded = { [weak self] in self?.exclusions.contains($0) ?? false }
         watcher.onCopy = { [weak self] in self?.record($0) }
         if enabled { watcher.start() }
+        trash.onTrash = { [weak self] app in
+            DispatchQueue.main.async {
+                guard let self, self.model?.isRemoved(app) == false else { return }
+                self.look(app)
+            }
+        }
+        model?.onClosed = { [weak self] in
+            // Le temps de coller dans l'app du dessous.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self?.offerNext() }
+        }
+        if cleansTrashed { trash.start() }
         log.notice("presse-papiers lisible : \(!PasteboardWatcher.denied), collage autorisé : \(Paster.allowed)")
         registerHotKeys()
         purge()
@@ -152,6 +172,26 @@ public final class PaletteTool: NSObject {
         }
         // Le temps que l'app du dessous reprenne le clavier.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { Paster.paste() }
+    }
+
+    // MARK: - App jetée
+
+    private func look(_ app: AppIdentity) {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let found = PaletteModel.leftovers(of: app) else { return }
+            DispatchQueue.main.async {
+                self?.offers.append(found)
+                self?.offerNext()
+            }
+        }
+    }
+
+    private func offerNext() {
+        guard let panel, let model, !panel.isVisible, !model.removing, !offers.isEmpty else { return }
+        let next = offers.removeFirst()
+        guard !FileManager.default.fileExists(atPath: next.app.url.path) else { return offerNext() }
+        model.offer(next)
+        panel.present()
     }
 
     // MARK: - Historique
@@ -239,7 +279,10 @@ public final class PaletteTool: NSObject {
         menu.addItem(clear)
         menu.autoenablesItems = false
         settings.submenu = menu
-        var items = [settings]
+        let cleaning = item("Proposer de nettoyer une app jetée", #selector(cleaningToggled))
+        cleaning.image = NSImage(systemSymbolName: "trash", accessibilityDescription: nil)
+        cleaning.state = cleansTrashed ? .on : .off
+        var items = [settings, cleaning]
         if PasteboardWatcher.denied {
             let access = item("Autoriser la lecture du presse-papiers…", #selector(accessClicked))
             access.image = NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: nil)
@@ -266,6 +309,11 @@ public final class PaletteTool: NSObject {
     @objc private func openClicked() { open() }
 
     @objc private func toggleClicked() { toggle() }
+
+    @objc private func cleaningToggled() {
+        cleansTrashed.toggle()
+        cleansTrashed ? trash.start() : trash.stop()
+    }
 
     @objc private func permissionClicked() {
         Paster.askPermission()

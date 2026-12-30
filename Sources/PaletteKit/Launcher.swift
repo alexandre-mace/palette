@@ -149,7 +149,7 @@ enum Launcher {
         }
     }
 
-    private static func bundles(in folder: URL, depth: Int) -> [URL] {
+    static func bundles(in folder: URL, depth: Int) -> [URL] {
         guard depth > 0, let items = try? FileManager.default.contentsOfDirectory(
             at: folder, includingPropertiesForKeys: [.isDirectoryKey], options: .skipsHiddenFiles) else { return [] }
         return items.flatMap { url -> [URL] in

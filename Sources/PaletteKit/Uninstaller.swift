@@ -45,15 +45,19 @@ struct Uninstaller {
 
     /// Hors du fil principal : le Finder peut attendre un mot de passe.
     func run(_ app: AppIdentity, items chosen: [Leftover], others: [AppIdentity] = [], kept: [Leftover] = []) -> Result {
+        // L'utilisateur a pu la remettre en place entre-temps.
+        if app.trashed != nil, Self.exists(app.url) {
+            return Result(stopped: "\(app.title) est revenue à sa place. Ses fichiers n'ont pas été touchés.")
+        }
         guard quit(app) else {
             return Result(stopped: "\(app.title) ne s'est pas fermée. Quitte-la, puis recommence.")
         }
         let items = chosen.filter(\.keys.isEmpty)
         var result = Result()
         let finishDetaching = detach(app, others, kept.filter { $0.place == "Démarrage" }.map(\.url))
-        if !trash(app.url), !Self.isLink(app.url) { trashWithFinder([app.url]) }
+        if app.trashed == nil, !trash(app.url), !Self.isLink(app.url) { trashWithFinder([app.url]) }
         guard !Self.exists(app.url) else {
-            return Result(refused: [app.url], stopped: "macOS a refusé de retirer \(app.title). Ses fichiers n'ont pas été touchés, mais elle te redemandera ses autorisations.")
+            return Result(refused: [app.url], stopped: "macOS a refusé de retirer \(app.title). Ses fichiers n'ont pas été touchés.")
         }
         result.trashed.append(app.url)
         finishDetaching()

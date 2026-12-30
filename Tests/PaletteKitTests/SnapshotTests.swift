@@ -36,7 +36,7 @@ final class SnapshotTests: XCTestCase {
             model.translate = { _, _, _ in "J'ai relu la page : il reste deux liens cassés, et le titre dépasse sur mobile." }
             for (name, mode, query, moves) in [
                 ("traduire", Mode.translate, "I proofread the page: two links are still broken, and the title overflows on mobile.", 0), ("traduire-vide", .translate, "", 0), ("debit", .speed, "", 0),
-                ("desinstaller", .uninstall, "di", 0), ("desinstaller-detail", .uninstall, "", 3), ("root", .root, "", 0), ("root-recherche", .root, "me", 1), ("clipboard", .clipboard, "", 1), ("clipboard-image", .clipboard, "", 2),
+                ("desinstaller", .uninstall, "di", 0), ("desinstaller-detail", .uninstall, "", 3), ("desinstaller-jetee", .uninstall, "", 0), ("root", .root, "", 0), ("root-recherche", .root, "me", 1), ("clipboard", .clipboard, "", 1), ("clipboard-image", .clipboard, "", 2),
                 ("clipboard-couleur", .clipboard, "ff88", 0), ("clipboard-vide", .clipboard, "zzz", 0),
                 ("emoji", .emoji, "", 1), ("emoji-recherche", .emoji, "coeur", 0), ("lucide", .lucide, "", 2), ("lucide-recherche", .lucide, "arrow", 0),
             ] {
@@ -54,6 +54,14 @@ final class SnapshotTests: XCTestCase {
                         Leftover(url: URL(fileURLWithPath: "/Applications/Fusée.app"), place: "Trousseau", sure: false,
                                  keys: [KeychainKey(service: "Fusée", account: "a"), KeychainKey(service: "com.fusee.macos", account: "b")]),
                     ])
+                }
+                if name == "desinstaller-jetee" {
+                    let library = NSHomeDirectory() + "/Library/"
+                    var app = AppIdentity(url: URL(fileURLWithPath: "/Applications/Fusée.app"), id: "com.fusee.macos", title: "Fusée")
+                    app.trashed = URL(fileURLWithPath: "/System/Applications/Chess.app")
+                    let items = [("Application Support/com.fusee.macos", "Données", 509_000_000), ("Caches/com.fusee.macos", "Caches", 70_000_000), ("Preferences/com.fusee.macos.plist", "Réglages", 4_000)]
+                        .map { Leftover(url: URL(fileURLWithPath: library + $0.0), place: $0.1, sure: true, size: Int64($0.2)) }
+                    model.offer(Removal(app: app, items: items, checked: Set(items.map(\.id)), state: .ready))
                 }
                 if mode == .translate { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.5)) }
                 for _ in 0 ..< moves { _ = model.handle(.down) }
