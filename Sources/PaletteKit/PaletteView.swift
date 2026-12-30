@@ -281,22 +281,27 @@ private struct RemovalView: View {
                 row(0, icon: { Image(nsImage: NSWorkspace.shared.icon(forFile: removal.app.url.path)).resizable().frame(width: 22, height: 22) },
                     title: removal.app.title, detail: removal.app.url.path, size: removal.appSize)
             }
-            ForEach([true, false], id: \.self) { sure in
-                let part = Array(removal.items.enumerated()).filter { $0.element.sure == sure }
+            ForEach(["Ses fichiers", "Peut-être à elle, à vérifier", "Effacé pour de bon, sans passer par la corbeille"], id: \.self) { title in
+                let part = Array(removal.items.enumerated()).filter { section($0.element) == title }
                 if !part.isEmpty {
-                    SectionTitle(title: sure ? "Ses fichiers" : "Peut-être à elle, à vérifier")
+                    SectionTitle(title: title)
                     ForEach(part, id: \.element.id) { index, item in
                         let on = removal.checked.contains(item.id)
                         row(index + 1, icon: {
                             Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.system(size: 16))
                                 .foregroundStyle(on ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
                                 .opacity(removal.state == .ready ? 1 : 0)
-                        }, title: item.place, detail: item.url.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"), size: item.size)
+                        }, title: item.place, detail: item.detail, size: item.size)
                             .accessibilityValue(on ? "coché" : "décoché")
                     }
                 }
             }
         }
+    }
+
+    private func section(_ item: Leftover) -> String {
+        if !item.keys.isEmpty { return "Effacé pour de bon, sans passer par la corbeille" }
+        return item.sure ? "Ses fichiers" : "Peut-être à elle, à vérifier"
     }
 
     private func row(_ index: Int, @ViewBuilder icon: () -> some View, title: String, detail: String, size: Int64?) -> some View {

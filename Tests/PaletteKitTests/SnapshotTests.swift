@@ -51,6 +51,8 @@ final class SnapshotTests: XCTestCase {
                         Leftover(url: URL(fileURLWithPath: library + "Group Containers/AB12CD34EF.com.fusee.macos.shared"), place: "Données partagées", sure: true),
                         Leftover(url: URL(fileURLWithPath: "/Library/LaunchDaemons/com.fusee.macos.helper.plist"), place: "Démarrage", sure: true, size: 4_000),
                         Leftover(url: URL(fileURLWithPath: NSHomeDirectory() + "/.config/fusee"), place: "Réglages", sure: false, size: 156_000_000),
+                        Leftover(url: URL(fileURLWithPath: "/Applications/Fusée.app"), place: "Trousseau", sure: false,
+                                 keys: [KeychainKey(service: "Fusée", account: "a"), KeychainKey(service: "com.fusee.macos", account: "b")]),
                     ])
                 }
                 if mode == .translate { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.5)) }

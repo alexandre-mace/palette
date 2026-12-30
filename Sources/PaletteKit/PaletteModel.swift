@@ -319,18 +319,19 @@ final class PaletteModel: ObservableObject {
         DispatchQueue.global(qos: .userInitiated).async {
             let app = AppIdentity(full: url) ?? brief
             let others = Launcher.appURLs().filter { $0 != url }.map(AppIdentity.init(neighbour:))
-            let items = Leftovers(app: app, others: others).find(), size = Leftovers.size(url)
+            let search = Leftovers(app: app, others: others), size = Leftovers.size(url)
+            let items = search.find() + [Leftovers.row(for: search.keys(), of: app)].compactMap { $0 }
             DispatchQueue.main.async {
                 // L'utilisateur a pu revenir en arrière, ou choisir une autre app entre-temps.
                 guard self.search == wanted, self.mode == .uninstall, self.removal?.state == .searching else { return }
-                self.present(app, size: size, items: items)
+                self.present(app, size: size, items: items, others: others)
             }
         }
     }
 
-    func present(_ app: AppIdentity, size: Int64?, items: [Leftover]) {
+    func present(_ app: AppIdentity, size: Int64?, items: [Leftover], others: [AppIdentity] = []) {
         guard mode == .uninstall else { return }
-        removal = Removal(app: app, appSize: size, items: items, checked: Set(items.filter(\.sure).map(\.id)), state: .ready)
+        removal = Removal(app: app, appSize: size, items: items, others: others, checked: Set(items.filter(\.sure).map(\.id)), state: .ready)
         refresh()
     }
 
@@ -346,7 +347,7 @@ final class PaletteModel: ObservableObject {
         removal?.state = .working
         log.notice("désinstallation : \(current.app.id, privacy: .public), \(current.chosen.count) éléments")
         DispatchQueue.global(qos: .userInitiated).async {
-            let result = self.uninstaller.run(current.app, items: current.chosen)
+            let result = self.uninstaller.run(current.app, items: current.chosen, others: current.others)
             DispatchQueue.main.async { self.finish(current, result) }
         }
     }
@@ -355,17 +356,22 @@ final class PaletteModel: ObservableObject {
         log.notice("désinstallation finie : \(result.trashed.count) à la corbeille, \(result.refused.count) refusés")
         removing = false
         var new = old
-        new.items = old.items.filter { result.refused.contains($0.url) }
+        new.items = old.items.filter { $0.keys.isEmpty && result.refused.contains($0.url) }
         new.checked = []
         if let stopped = result.stopped {
             new.state = .stopped(stopped)
         } else {
             items.removeAll { $0.id == "app:\(old.app.url.path)" }
             let gone = result.trashed.count - 1, kept = old.items.count - old.checked.count
-            new.state = .done(result.refused.isEmpty
+            let locked = result.refused.allSatisfy(Leftover.isProtected)
+            new.state = .done((result.refused.isEmpty
                 ? "\(old.app.title) est à la corbeille" + (gone > 0 ? ", avec \(gone) de ses fichiers et dossiers." : ".")
                     + (kept > 0 ? " Gardés : \(kept)." : "")
-                : "\(old.app.title) est à la corbeille. macOS te laisse jeter toi-même ces éléments protégés : ⌘↩ les montre dans le Finder.")
+                : "\(old.app.title) est à la corbeille. " + (locked
+                    ? "macOS te laisse jeter toi-même ces éléments protégés : ⌘↩ les montre dans le Finder."
+                    : "macOS a refusé ces éléments : ⌘↩ les montre dans le Finder."))
+                + (result.erased > 0 ? " Clés du trousseau effacées : \(result.erased)." : "")
+                + (result.keysLeft > 0 ? " Clés que macOS a gardées : \(result.keysLeft)." : ""))
         }
         mode = .uninstall
         query = ""

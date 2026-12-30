@@ -83,7 +83,18 @@ struct Leftover: Identifiable, Equatable {
     /// Vrai quand l'identifiant ou le nom exact le relie à l'app. Sinon il est montré, décoché.
     let sure: Bool
     var size: Int64?
-    var id: String { url.path }
+    /// Les clés du trousseau, qui ne sont pas des fichiers : `url` désigne alors l'app.
+    var keys: [KeychainKey] = []
+    var id: String { keys.isEmpty ? url.path : "trousseau" }
+
+    var detail: String {
+        guard !keys.isEmpty else { return url.path.replacingOccurrences(of: NSHomeDirectory(), with: "~") }
+        let names = Set(keys.map(\.service)).sorted().joined(separator: ", ")
+        return keys.count == 1 ? "1 clé : \(names)" : "\(keys.count) clés : \(names)"
+    }
+
+    /// Dans /var/folders. macOS en garde certains pour lui, et les vide lui-même.
+    static let temporary = "Temporaires"
 
     /// macOS ne laisse que l'utilisateur jeter ces dossiers, à la main, dans le Finder.
     static func isProtected(_ url: URL) -> Bool {
@@ -150,7 +161,7 @@ struct Leftovers {
         let ids = ([app.id] + app.nested).filter { !$0.isEmpty }
         for url in temporary.flatMap(contents)
         where ids.contains(where: { url.lastPathComponent.localizedCaseInsensitiveContains($0) }) && match(url) == true {
-            found.append(Leftover(url: url, place: "Temporaires", sure: true, size: Self.size(url)))
+            found.append(Leftover(url: url, place: Leftover.temporary, sure: true, size: Self.size(url)))
         }
         for name in app.names {
             for path in [".config/\(name)", ".\(name)"] {
@@ -253,7 +264,7 @@ struct Leftovers {
             guard !claimed else { return nil }
             if ofVendor, folded == parts.last || app.names.contains(folded) { return (url, true) }
             // « SentryCrash/Raycast Accessibility » : un morceau de l'app, sauf si une autre app porte ce début de nom.
-            let part = app.names.contains { $0.count >= 5 && folded.hasPrefix($0 + " ") }
+            let part = !ofVendor && app.names.contains { $0.count >= 5 && folded.hasPrefix($0 + " ") }
                 && !others.contains { $0.names.contains { folded.hasPrefix($0) } }
             let mine = name.lowercased() == app.id.lowercased() || (folded.count >= 5 && app.names.contains(folded)) || part
             return mine ? (url, false) : nil

@@ -8,6 +8,7 @@ final class UninstallerTests: XCTestCase {
     private var items: [Leftover] = []
     private var refusing: Set<String> = []
     private var finder: [URL] = []
+    private var steps: [String] = []
 
     override func setUpWithError() throws {
         root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -15,7 +16,7 @@ final class UninstallerTests: XCTestCase {
         for name in ["Fusée.app", "réglages", "données"] { try Data().write(to: root.appendingPathComponent(name)) }
         app = AppIdentity(url: root.appendingPathComponent("Fusée.app"), id: "com.fusee.macos", title: "Fusée")
         items = ["réglages", "données"].map { Leftover(url: root.appendingPathComponent($0), place: "Réglages", sure: true, size: 1) }
-        (refusing, finder) = ([], [])
+        (refusing, finder, steps) = ([], [], [])
     }
 
     override func tearDown() { try? FileManager.default.removeItem(at: root) }
@@ -25,6 +26,11 @@ final class UninstallerTests: XCTestCase {
                     trash: { [unowned self] url in
                         !refusing.contains(url.lastPathComponent) && (try? FileManager.default.removeItem(at: url)) != nil
                     },
+                    detach: { [unowned self] app, _ in
+                        steps.append(FileManager.default.fileExists(atPath: app.url.path) ? "avant" : "trop tard")
+                        return { [unowned self] in steps.append("après") }
+                    },
+                    erase: { [unowned self] in steps.append($0.service); return $0.service != "gardée" },
                     trashWithFinder: { [unowned self] in finder += $0 })
     }
 
@@ -66,6 +72,27 @@ final class UninstallerTests: XCTestCase {
         XCTAssertEqual(finder.map(\.lastPathComponent), ["données"])
         XCTAssertEqual(result.refused.map(\.lastPathComponent), ["données"])
         XCTAssertNil(result.stopped)
+    }
+
+    func testKeysGoLastAndOnlyWithTheApp() {
+        let keys = ["Fusée", "gardée"].map { KeychainKey(service: $0, account: "a") }
+        let row = Leftovers.row(for: keys, of: app)!
+        let result = uninstaller().run(app, items: items + [row])
+        XCTAssertEqual(steps, ["avant", "après", "Fusée", "gardée"])
+        XCTAssertEqual([result.trashed.count, result.erased, result.keysLeft], [3, 1, 1])
+    }
+
+    func testARefusedAppKeepsItsKeysAndStartup() {
+        refusing = ["Fusée.app"]
+        _ = uninstaller().run(app, items: [Leftovers.row(for: [KeychainKey(service: "Fusée", account: "a")], of: app)!])
+        XCTAssertEqual(steps, ["avant"])
+    }
+
+    func testATemporaryFolderKeptByMacOSIsNotReported() {
+        refusing = ["données"]
+        let result = uninstaller().run(app, items: [Leftover(url: items[1].url, place: Leftover.temporary, sure: true)])
+        XCTAssertEqual(finder, [])
+        XCTAssertEqual(result.refused, [])
     }
 
     func testAppleAppsAreNotOffered() {

@@ -104,6 +104,16 @@ final class LeftoversTests: XCTestCase {
         XCTAssertEqual(found.maybe, ["Users/moi/Library/Caches/SentryCrash/Fusée Accessibility"])
     }
 
+    func testKeysOfTheAppOnly() throws {
+        let all = ["com.fusee.macos", "Fusée", "Fusée Safe Storage", "Fusée Pro Safe Storage", "com.autre.app", "ma-fusée"]
+            .map { KeychainKey(service: $0, account: "a") }
+        let fusee = try app("Fusée", "com.fusee.macos"), pro = try app("Fusée Pro", "com.autre.fusee")
+        let keys = { (others: [AppIdentity]) in Leftovers(app: fusee, others: others).keys(among: all).map(\.service) }
+        XCTAssertEqual(keys([pro]), ["com.fusee.macos", "Fusée", "Fusée Safe Storage"])
+        // Une seconde copie s'en sert encore.
+        XCTAssertEqual(keys([AppIdentity(url: root, id: fusee.id, title: "Fusée", names: fusee.names)]), [])
+    }
+
     func testSharedGroupsAndServicesAreNotChecked() throws {
         try add("Users/moi/Library/Group Containers/UBF8T346G9.Office/a", "Users/moi/Library/Preferences/com.acme.updater.plist")
         var word = try app("Word", "com.microsoft.Word")
@@ -153,10 +163,11 @@ final class LeftoversTests: XCTestCase {
         for path in paths.split(separator: ":") {
             let app = try XCTUnwrap(AppIdentity(full: URL(fileURLWithPath: String(path))))
             let start = Date()
-            let found = Leftovers(app: app, others: all.filter { $0.url != app.url }).find()
+            let search = Leftovers(app: app, others: all.filter { $0.url != app.url })
+            let found = search.find() + [Leftovers.row(for: search.keys(), of: app)].compactMap { $0 }
             print("== \(app.title) \(app.id), \(found.count) éléments en \(Int(Date().timeIntervalSince(start) * 1_000)) ms")
             for item in found {
-                print(item.sure ? "[x]" : "[ ]", item.place, item.url.path, item.size.map { $0.formatted(.byteCount(style: .file)) } ?? "?")
+                print(item.sure ? "[x]" : "[ ]", item.place, item.detail, item.size.map { $0.formatted(.byteCount(style: .file)) } ?? "?")
             }
         }
     }

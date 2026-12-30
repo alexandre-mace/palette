@@ -24,10 +24,13 @@ l'historique : une seule doit tourner à la fois.
   vide, donc le menu et la fenêtre le disent.
 - **Le classement** (`Matcher.swift`) : le nom avant les mots-clés, le début avant le milieu. Une
   modification se juge sur de vraies recherches (« feu », « heart », « trash-2 »), pas sur les scores.
-- **La désinstallation** met tout à la corbeille, jamais plus loin, et ne touche aux fichiers que si l'app
-  est partie (`Uninstaller.swift`). macOS réserve `Containers` et `Group Containers` à l'utilisateur : même le
-  Finder refuse de les jeter pour nous, donc la fenêtre les montre et il les jette à la main. `Leftovers.swift` coche ce qui porte l'identifiant ou le nom exact
-  de l'app, montre le reste sans le cocher, et écarte ce qui revient à une autre app installée. Une règle se juge sur
+- **La désinstallation** met les fichiers à la corbeille, jamais plus loin, et n'y touche que si l'app est
+  partie (`Uninstaller.swift`). macOS réserve `Containers` et `Group Containers` à l'utilisateur : même le
+  Finder refuse de les jeter pour nous, donc la fenêtre les montre et il les jette à la main.
+  `SystemTraces.swift` retire l'ouverture à la connexion, les programmes de fond et les autorisations
+  (`tccutil` ne marche que tant que l'app est en place). Les clés du trousseau sont effacées pour de bon :
+  elles ne sont donc jamais cochées d'avance. `Leftovers.swift` coche ce qui porte l'identifiant ou le nom
+  exact de l'app, montre le reste sans le cocher, et écarte ce qui revient à une autre app installée. Une règle se juge sur
   de vraies apps, sans rien supprimer : `PALETTE_LEFTOVERS=/Applications/X.app swift test --filter RealApp`.
 - **La traduction** (`Translator.swift`) est celle de macOS, sur le Mac, avec la stratégie `highFidelity` : ses
   langues sont celles déjà téléchargées, et l'autre stratégie en demande d'autres. ⌃⌥T part du texte
