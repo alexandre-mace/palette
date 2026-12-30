@@ -87,8 +87,15 @@ struct Uninstaller {
         (try? FileManager.default.attributesOfItem(atPath: url.path))?[.type] as? FileAttributeType
     }
 
+    /// Discord s'ouvre depuis ses propres données : le chemin ne suffit pas, l'identifiant compte aussi.
+    static func isRunning(_ url: URL?, id: String?, as app: AppIdentity) -> Bool {
+        guard let url else { return false }
+        return url.path == app.url.path || url.path.hasPrefix(app.url.path + "/")
+            || (id?.lowercased() == app.id.lowercased() && !TrashWatcher.isCopy(url))
+    }
+
     private static func quitApp(_ app: AppIdentity) -> Bool {
-        let running = { NSWorkspace.shared.runningApplications.filter { ($0.bundleURL?.path).map { $0 == app.url.path || $0.hasPrefix(app.url.path + "/") } == true } }
+        let running = { NSWorkspace.shared.runningApplications.filter { isRunning($0.bundleURL, id: $0.bundleIdentifier, as: app) } }
         // Jamais de force : l'app peut avoir un document à enregistrer.
         running().forEach { $0.terminate() }
         for _ in 0 ..< 50 where !running().isEmpty { Thread.sleep(forTimeInterval: 0.1) }

@@ -130,6 +130,16 @@ final class UninstallerTests: XCTestCase {
         XCTAssertEqual(left.count, 4)
     }
 
+    func testAnAppRunningFromItsOwnDataIsQuitToo() {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let discord = AppIdentity(url: URL(fileURLWithPath: "/Applications/Discord.app"), id: "com.hnc.Discord", title: "Discord")
+        let running = { (path: String, id: String) in Uninstaller.isRunning(URL(fileURLWithPath: path), id: id, as: discord) }
+        XCTAssertTrue(running("/Applications/Discord.app", "com.hnc.Discord"))
+        XCTAssertTrue(running(home + "/Library/Application Support/discord/app-0.0.429/Discord.app", "com.hnc.Discord"))
+        XCTAssertFalse(running(home + "/Downloads/Discord.app", "com.hnc.Discord"))
+        XCTAssertFalse(running(home + "/Library/Application Support/autre/Autre.app", "com.autre.app"))
+    }
+
     func testAppleAppsAreNotOffered() {
         let url = URL(fileURLWithPath: "/Applications/Safari.app")
         XCTAssertFalse(Uninstaller.canRemove(url, id: "com.apple.Safari"))
