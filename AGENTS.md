@@ -1,0 +1,30 @@
+# Palette
+
+La fenêtre de ⌘ Espace, à la place de Raycast : elle ouvre les apps et les pages de Réglages, et
+cherche dans l'historique du presse-papiers (⌃⌥V), les emojis (⌃⌥E) et les icônes Lucide (⌃⌥L).
+Toute la logique est dans `PaletteKit`, que [Tray](https://github.com/alexandre-mace/tray)
+embarque ; `Sources/Palette` n'est que l'app autonome. Les deux partagent les réglages et
+l'historique : une seule doit tourner à la fois.
+
+- **La fenêtre** (`PalettePanel.swift`) est un panneau qui prend le clavier sans activer l'app :
+  celle du dessous reste devant et reçoit le collage. Elle se ferme dès qu'elle perd le clavier.
+- **Le collage** simule ⌘V, ce qui demande l'accès Accessibilité. Sans lui, le contenu reste dans
+  le presse-papiers et macOS propose de l'accorder, une fois par lancement.
+- **Les raccourcis** passent par Carbon, la seule API sans autorisation. macOS accepte d'enregistrer un
+  raccourci déjà pris par une autre app, sans erreur : ⌘ Espace doit être libéré dans Raycast.
+- **L'historique** est dans `~/Library/Application Support/local.palette/` : lisible par le seul
+  compte, hors Time Machine, jamais envoyé. Les copies marquées confidentielles ou temporaires
+  (`org.nspasteboard`) et celles des apps exclues n'y entrent pas. Un mot de passe copié depuis une
+  extension de navigateur qui ne le marque pas ne se reconnaît pas.
+- **La lecture du presse-papiers** peut être refusée par macOS (`NSPasteboard.accessBehavior`) : l'historique resterait
+  vide, donc le menu et la fenêtre le disent.
+- **Le classement** (`Matcher.swift`) : le nom avant les mots-clés, le début avant le milieu. Une
+  modification se juge sur de vraies recherches (« feu », « heart », « trash-2 »), pas sur les scores.
+- **Lucide et les emojis** sont des JSON produits par `Tools/build-data.py`, à relancer pour une
+  nouvelle version ; les licences sont à côté. Un emoji que macOS ne sait pas dessiner est écarté.
+- **Les ressources** : `Bundle.module` ne cherche qu'à la racine de l'app, où la signature n'admet
+  rien. `Catalog.resources` regarde d'abord `Contents/Resources`, où les scripts de Palette et de
+  Tray copient `palette_PaletteKit.bundle`.
+- **Vérifier** : `swift test`, et `PALETTE_SNAPSHOTS=<dossier> swift test --filter Snapshot` pour
+  dessiner chaque écran, en clair et en sombre, avec un historique inventé.
+- **Construire** : `./build-app.sh`, ou `--install` pour l'app autonome.
