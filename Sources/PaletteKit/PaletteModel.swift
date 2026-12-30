@@ -275,8 +275,10 @@ final class PaletteModel: ObservableObject {
         var (from, to) = Translator.direction(of: text)
         if reversed { (from, to) = (to, from) }
         let wanted = Translated(text: text, from: from, to: to)
-        // Une espace tapée à la fin ne relance rien.
-        guard translated?.text != text || translated?.from != from else { return }
+        // Une espace tapée à la fin ne relance rien ; un échec se retente, la langue a pu être téléchargée.
+        if let translated, translated.text == text, translated.from == from {
+            guard case .failed = translated.state else { return }
+        }
         translation?.cancel()
         translated = wanted
         translation = Task { @MainActor [translate] in

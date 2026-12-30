@@ -17,7 +17,7 @@ enum Translator {
 
     /// Le français va vers l'anglais, toute autre langue vers le français.
     static func direction(of text: String) -> (from: String, to: String) {
-        let recognizer = NLLanguageRecognizer()
+        let text = String(text.prefix(1_000)), recognizer = NLLanguageRecognizer()
         recognizer.processString(text)
         // Un mot seul ne suffit pas à reconnaître une troisième langue : « shelf » passerait pour de l'islandais.
         if text.count >= 12, let (language, confidence) = recognizer.languageHypotheses(withMaximum: 1).first,

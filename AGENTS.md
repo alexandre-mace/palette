@@ -34,7 +34,7 @@ l'historique : une seule doit tourner à la fois.
 - **Le débit** vient de `networkQuality -s` : sans `-s`, l'envoi et la réception se mesurent ensemble et
   la réception tombe de moitié.
 - **Le clavier bloqué** (`KeyboardLock.swift`) demande la même autorisation que le collage, et revient seul au
-  bout de deux minutes. Les tests ne le bloquent jamais : à essayer à la main.
+  bout de deux minutes, en veille ou au changement d'écran. Les tests ne le bloquent jamais : à essayer à la main.
 - **Lucide et les emojis** sont des JSON produits par `Tools/build-data.py`, à relancer pour une
   nouvelle version ; les licences sont à côté. Un emoji que macOS ne sait pas dessiner est écarté.
 - **Les ressources** : `Bundle.module` ne cherche qu'à la racine de l'app, où la signature n'admet

@@ -66,6 +66,11 @@ final class ToolsTests: XCTestCase {
         model.query = "chien"
         wait()
         XCTAssertEqual(model.translated?.state, .failed("langue absente"))
+        model.translate = { _, _, _ in "dog" }
+        model.selectedText = { "chien" }
+        model.open(.translate)
+        wait()
+        XCTAssertEqual(model.translated?.state, .done("dog"))
     }
 
     func testGoogleReceivesTheWholeText() {
@@ -99,6 +104,25 @@ final class ToolsTests: XCTestCase {
         XCTAssertEqual(ColorPicker.hex(NSColor(srgbRed: 1, green: 136 / 255, blue: 0, alpha: 1)), "#FF8800")
         // Un rouge d'écran, plus vif que ce que le Web sait écrire.
         XCTAssertEqual(ColorPicker.hex(NSColor(displayP3Red: 1, green: 0, blue: 0, alpha: 1)), "#FF0000")
+    }
+
+    /// Sans `start()` : les tests ne bloquent jamais le vrai clavier.
+    func testTheKeyboardComesBackByItself() {
+        let lock = KeyboardLock(), now = Date()
+        lock.arm(now: now)
+        lock.tick(now: now.addingTimeInterval(30))
+        XCTAssertEqual(lock.left, 90)
+        // Le Mac a dormi une heure entre deux secondes du minuteur.
+        lock.tick(now: now.addingTimeInterval(3_600))
+        XCTAssertEqual(lock.end, .distantPast)
+        for (center, name) in [(NSWorkspace.shared.notificationCenter, NSWorkspace.willSleepNotification),
+                               (NotificationCenter.default, NSApplication.didChangeScreenParametersNotification)] {
+            lock.arm()
+            XCTAssertNotEqual(lock.end, .distantPast)
+            center.post(name: name, object: nil)
+            wait(0.05)
+            XCTAssertEqual(lock.end, .distantPast)
+        }
     }
 
     func testToolsAreFoundAndRun() {

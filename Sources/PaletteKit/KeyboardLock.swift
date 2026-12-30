@@ -4,9 +4,12 @@ import SwiftUI
 
 final class KeyboardLock: ObservableObject {
     /// Le clavier revient tout seul : personne ne doit rester enfermé.
-    static let duration = 120
+    static let duration = 120.0
 
-    @Published private(set) var left = KeyboardLock.duration
+    @Published private(set) var left = Int(KeyboardLock.duration)
+    /// Une heure de fin, et non des secondes comptées : le minuteur s'arrête pendant la veille.
+    private(set) var end = Date.distantPast
+    private var observers: [(NotificationCenter, NSObjectProtocol)] = []
     private var tap: CFMachPort?
     private var source: CFRunLoopSource?
     private var timer: Timer?
@@ -34,7 +37,7 @@ final class KeyboardLock: ObservableObject {
         self.tap = tap
         source = CFMachPortCreateRunLoopSource(nil, tap, 0)
         CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
-        left = Self.duration
+        arm()
         let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
@@ -42,12 +45,30 @@ final class KeyboardLock: ObservableObject {
         return true
     }
 
-    func tick() {
-        left -= 1
-        if left <= 0 { stop() }
+    /// Le clavier revient à l'heure dite, et dès que le Mac s'endort, se verrouille ou change d'écran.
+    func arm(now: Date = Date()) {
+        end = now.addingTimeInterval(Self.duration)
+        tick(now: now)
+        let workspace = NSWorkspace.shared.notificationCenter
+        let events: [(NotificationCenter, NSNotification.Name)] = [
+            (workspace, NSWorkspace.willSleepNotification), (workspace, NSWorkspace.screensDidSleepNotification),
+            (workspace, NSWorkspace.sessionDidResignActiveNotification),
+            (.default, NSApplication.didChangeScreenParametersNotification),
+        ]
+        observers = events.map { center, name in
+            (center, center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in self?.stop() })
+        }
+    }
+
+    func tick(now: Date = Date()) {
+        left = max(0, Int(end.timeIntervalSince(now).rounded(.up)))
+        if left == 0 { stop() }
     }
 
     func stop() {
+        end = .distantPast
+        observers.forEach { $0.removeObserver($1) }
+        observers = []
         timer?.invalidate()
         timer = nil
         if let tap {
