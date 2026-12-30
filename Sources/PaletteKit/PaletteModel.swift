@@ -314,7 +314,7 @@ final class PaletteModel: ObservableObject {
     private var search = UUID()
     private(set) var removing = false
     /// Les apps retirées d'ici : leur arrivée dans la corbeille n'est pas une nouvelle.
-    private var removed = Set<String>()
+    private var removed: [String: Date] = [:]
     /// La fenêtre s'est ouverte seule : une touche déjà partie vers le Finder ne doit rien jeter.
     private var deaf = Date.distantPast
 
@@ -344,11 +344,15 @@ final class PaletteModel: ObservableObject {
         refresh()
     }
 
-    /// Vrai une seule fois, pour une app retirée depuis cette fenêtre.
-    func isRemoved(_ app: AppIdentity) -> Bool { removed.remove(app.url.path) != nil }
+    /// Pour une app que cette fenêtre retire, ou vient de retirer.
+    func isRemoved(_ app: AppIdentity) -> Bool {
+        guard let date = removed[app.url.path] else { return false }
+        return removing || date.timeIntervalSinceNow > -30
+    }
 
     /// Les restes d'une app que l'utilisateur vient de jeter lui-même : nil quand il n'y a rien à lui proposer.
     static func leftovers(of app: AppIdentity) -> Removal? {
+        guard !TrashWatcher.hasCopy(app) else { return nil }
         let others = Launcher.appURLs().map(AppIdentity.init(neighbour:))
         let search = Leftovers(app: app, others: others)
         let items = search.find()
@@ -361,7 +365,7 @@ final class PaletteModel: ObservableObject {
     func offer(_ found: Removal) {
         open(.uninstall)
         removal = found
-        deaf = Date(timeIntervalSinceNow: 1)
+        deaf = Date(timeIntervalSinceNow: 1.5)
         refresh()
     }
 
@@ -374,7 +378,7 @@ final class PaletteModel: ObservableObject {
     private func remove() {
         guard !removing, mode == .uninstall, let current = removal, current.state == .ready else { return }
         removing = true
-        if current.app.trashed == nil { removed.insert(current.app.url.path) }
+        if current.app.trashed == nil { removed[current.app.url.path] = Date() }
         removal?.state = .working
         log.notice("désinstallation : \(current.app.id, privacy: .public), \(current.chosen.count) éléments")
         DispatchQueue.global(qos: .userInitiated).async {
@@ -387,12 +391,13 @@ final class PaletteModel: ObservableObject {
     private func finish(_ old: Removal, _ result: Uninstaller.Result) {
         log.notice("désinstallation finie : \(result.trashed.count) à la corbeille, \(result.refused.count) refusés")
         removing = false
+        if old.app.trashed == nil { removed[old.app.url.path] = Date() }
         var new = old
         new.items = old.items.filter { $0.keys.isEmpty && result.refused.contains($0.url) }
         new.checked = []
         if let stopped = result.stopped {
             new.state = .stopped(stopped)
-            removed.remove(old.app.url.path)
+            removed[old.app.url.path] = nil
         } else {
             items.removeAll { $0.id == "app:\(old.app.url.path)" }
             let gone = result.trashed.count - 1, kept = old.items.count - old.checked.count

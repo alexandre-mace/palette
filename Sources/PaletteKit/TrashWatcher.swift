@@ -7,6 +7,8 @@ final class TrashWatcher {
     private struct Known {
         let app: AppIdentity
         let file: FileNumber
+        /// Faux tant qu'elle peut être en cours de copie : elle sera relue une fois complète.
+        var settled: Bool
     }
 
     struct FileNumber: Equatable {
@@ -32,22 +34,34 @@ final class TrashWatcher {
     var onTrash: (AppIdentity) -> Void = { _ in }
     var folders = [URL(fileURLWithPath: "/Applications"),
                    FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications")]
-    var isTrash: (URL) -> Bool = { $0.pathComponents.contains(".Trash") || $0.pathComponents.contains(".Trashes") }
+    var isTrash = TrashWatcher.isTrash
     var canRemove: (URL, String) -> Bool = { Uninstaller.canRemove($0, id: $1) }
     /// Une mise à jour jette parfois l'ancienne version juste avant de poser la nouvelle.
     var patience = 2.0
+    /// Le calme après lequel une app copiée est complète.
+    var calm = 5.0
 
     private let queue = DispatchQueue(label: "local.palette.trash", qos: .utility)
     private var known: [String: Known] = [:]
+    private var changes = 0
     private var stream: FSEventStreamRef?
 
-    deinit { stop() }
+    deinit { close() }
+
+    static func isTrash(_ url: URL) -> Bool { url.pathComponents.contains(".Trash") || url.pathComponents.contains(".Trashes") }
+
+    /// Une autre copie, où qu'elle soit : ses fichiers servent encore.
+    static func hasCopy(_ app: AppIdentity) -> Bool {
+        NSWorkspace.shared.urlsForApplications(withBundleIdentifier: app.id).contains {
+            !isTrash($0) && FileManager.default.fileExists(atPath: $0.path)
+        }
+    }
 
     func start() {
         guard stream == nil else { return }
         queue.async {
             self.known = [:]
-            self.learn()
+            self.learn(settled: true)
         }
         var context = FSEventStreamContext(version: 0, info: Unmanaged.passUnretained(self).toOpaque(), retain: nil, release: nil, copyDescription: nil)
         let changed: FSEventStreamCallback = { _, info, _, _, _, _ in
@@ -61,6 +75,11 @@ final class TrashWatcher {
     }
 
     func stop() {
+        close()
+        queue.async { self.known = [:] }
+    }
+
+    private func close() {
         guard let stream else { return }
         FSEventStreamStop(stream)
         FSEventStreamInvalidate(stream)
@@ -71,7 +90,10 @@ final class TrashWatcher {
     /// Sur `queue`. Les apps absentes sont revues un peu plus tard, avant de conclure.
     private func check() {
         let missing = known.filter { FileNumber($0.value.app.url) == nil }.map(\.key)
-        learn()
+        learn(settled: false)
+        changes += 1
+        let now = changes
+        queue.asyncAfter(deadline: .now() + calm) { [weak self] in if self?.changes == now { self?.settle() } }
         guard !missing.isEmpty else { return }
         queue.asyncAfter(deadline: .now() + patience) { [weak self] in missing.forEach { self?.conclude($0) } }
     }
@@ -88,12 +110,18 @@ final class TrashWatcher {
         onTrash(app)
     }
 
+    private func settle() {
+        for (path, old) in known where !old.settled && FileNumber(old.app.url) == old.file {
+            known[path] = Known(app: AppIdentity(full: old.app.url) ?? old.app, file: old.file, settled: true)
+        }
+    }
+
     /// Retient les apps nouvelles ou remplacées. Celles qui manquent restent, pour être reconnues.
-    private func learn() {
+    private func learn(settled: Bool) {
         for url in folders.flatMap({ Launcher.bundles(in: $0, depth: 2) }) {
             guard let file = FileNumber(url), known[url.path]?.file != file,
                   let brief = AppIdentity(brief: url), canRemove(url, brief.id) else { continue }
-            known[url.path] = Known(app: AppIdentity(full: url) ?? brief, file: file)
+            known[url.path] = Known(app: AppIdentity(full: url) ?? brief, file: file, settled: settled)
         }
     }
 }

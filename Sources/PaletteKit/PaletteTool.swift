@@ -313,6 +313,7 @@ public final class PaletteTool: NSObject {
     @objc private func cleaningToggled() {
         cleansTrashed.toggle()
         cleansTrashed ? trash.start() : trash.stop()
+        offers = []
     }
 
     @objc private func permissionClicked() {

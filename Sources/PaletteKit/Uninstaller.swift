@@ -28,6 +28,7 @@ struct Uninstaller {
     }
 
     var quit: (AppIdentity) -> Bool = Self.quitApp
+    var hasCopy: (AppIdentity) -> Bool = TrashWatcher.hasCopy
     var unload: (URL) -> Void = Self.unloadAgent
     var trash: (URL) -> Bool = { (try? FileManager.default.trashItem(at: $0, resultingItemURL: nil)) != nil }
     var detach: (AppIdentity, [AppIdentity], [URL]) -> () -> Void = SystemTraces.detach
@@ -45,9 +46,9 @@ struct Uninstaller {
 
     /// Hors du fil principal : le Finder peut attendre un mot de passe.
     func run(_ app: AppIdentity, items chosen: [Leftover], others: [AppIdentity] = [], kept: [Leftover] = []) -> Result {
-        // L'utilisateur a pu la remettre en place entre-temps.
-        if app.trashed != nil, Self.exists(app.url) {
-            return Result(stopped: "\(app.title) est revenue à sa place. Ses fichiers n'ont pas été touchés.")
+        // L'utilisateur a pu la remettre en place, ou en installer une autre version, entre-temps.
+        if app.trashed != nil, Self.exists(app.url) || hasCopy(app) {
+            return Result(stopped: "\(app.title) est de nouveau installée. Ses fichiers n'ont pas été touchés.")
         }
         guard quit(app) else {
             return Result(stopped: "\(app.title) ne s'est pas fermée. Quitte-la, puis recommence.")

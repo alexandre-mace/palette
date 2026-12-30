@@ -39,7 +39,7 @@ enum SystemTraces {
             let path = (LSSharedFileListItemCopyResolvedURL(item, quiet, nil)?.takeRetainedValue() as URL?)?.path
             // Une app déjà jetée ne laisse que son nom.
             guard let path else { return app.trashed != nil && isNamed(item, after: app) }
-            return path == app.url.path || path.hasPrefix(app.url.path + "/")
+            return path == app.url.path || path == app.trashed?.path || path.hasPrefix(app.url.path + "/")
         }
         let jobs = alone ? Leftovers(app: app, others: others).jobs(among: labels(), kept: kept) : []
         return {

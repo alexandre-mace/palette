@@ -50,6 +50,8 @@ final class PalettePanel: NSPanel, NSWindowDelegate {
         if monitor == nil {
             monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
                 guard let self, event.window === self, let key = self.key(event) else { return event }
+                // ⌘⌫ gardé enfoncé depuis le Finder ne doit pas valider une désinstallation.
+                if case .delete = key, event.isARepeat, self.model.mode == .uninstall { return nil }
                 return self.model.handle(key) ? nil : event
             }
         }

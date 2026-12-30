@@ -9,6 +9,7 @@ final class UninstallerTests: XCTestCase {
     private var refusing: Set<String> = []
     private var finder: [URL] = []
     private var steps: [String] = []
+    private var copied = false
 
     override func setUpWithError() throws {
         root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -16,13 +17,13 @@ final class UninstallerTests: XCTestCase {
         for name in ["Fusée.app", "réglages", "données"] { try Data().write(to: root.appendingPathComponent(name)) }
         app = AppIdentity(url: root.appendingPathComponent("Fusée.app"), id: "com.fusee.macos", title: "Fusée")
         items = ["réglages", "données"].map { Leftover(url: root.appendingPathComponent($0), place: "Réglages", sure: true, size: 1) }
-        (refusing, finder, steps) = ([], [], [])
+        (refusing, finder, steps, copied) = ([], [], [], false)
     }
 
     override func tearDown() { try? FileManager.default.removeItem(at: root) }
 
     private func uninstaller(quits: Bool = true) -> Uninstaller {
-        Uninstaller(quit: { _ in quits }, unload: { _ in },
+        Uninstaller(quit: { _ in quits }, hasCopy: { [unowned self] _ in copied }, unload: { _ in },
                     trash: { [unowned self] url in
                         !refusing.contains(url.lastPathComponent) && (try? FileManager.default.removeItem(at: url)) != nil
                     },
@@ -103,6 +104,11 @@ final class UninstallerTests: XCTestCase {
         XCTAssertNotNil(uninstaller().run(app, items: items).stopped)
         XCTAssertEqual(left.count, 4)
         try FileManager.default.moveItem(at: app.url, to: app.trashed!)
+        // Une autre version installée entre-temps se sert des mêmes fichiers.
+        copied = true
+        XCTAssertNotNil(uninstaller().run(app, items: items).stopped)
+        XCTAssertEqual(steps, [])
+        copied = false
         XCTAssertNil(uninstaller().run(app, items: items).stopped)
         XCTAssertEqual(left, [".Trash"])
         XCTAssertTrue(FileManager.default.fileExists(atPath: app.trashed!.path))
@@ -118,7 +124,7 @@ final class UninstallerTests: XCTestCase {
         model.offer(Removal(app: app, items: items, checked: Set(items.map(\.id)), state: .ready))
         XCTAssertTrue(model.handle(.delete))
         XCTAssertEqual(model.removal?.state, .ready)
-        RunLoop.main.run(until: Date(timeIntervalSinceNow: 1.1))
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 1.6))
         _ = model.handle(.escape)
         XCTAssertTrue(closed)
         XCTAssertEqual(left.count, 4)
