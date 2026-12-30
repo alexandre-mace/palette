@@ -159,18 +159,18 @@ final class LeftoversTests: XCTestCase {
     /// `PALETTE_LEFTOVERS=/Applications/X.app swift test --filter RealApp`.
     func testRealApp() throws {
         guard let paths = ProcessInfo.processInfo.environment["PALETTE_LEFTOVERS"] else { throw XCTSkip("PALETTE_LEFTOVERS absent") }
+        // `swift test` perd parfois la sortie standard.
+        let say = { (parts: String...) in FileHandle.standardError.write(Data((parts.joined(separator: " ") + "\n").utf8)) }
         let all = Launcher.appURLs().map(AppIdentity.init(neighbour:))
         for path in paths.split(separator: ":") {
             let app = try XCTUnwrap(AppIdentity(full: URL(fileURLWithPath: String(path))))
             let start = Date()
             let search = Leftovers(app: app, others: all.filter { $0.url != app.url })
             let found = search.find() + [Leftovers.row(for: search.keys(), of: app)].compactMap { $0 }
-            print("== \(app.title) \(app.id), \(found.count) éléments en \(Int(Date().timeIntervalSince(start) * 1_000)) ms")
+            say("== \(app.title) \(app.id), \(found.count) éléments en \(Int(Date().timeIntervalSince(start) * 1_000)) ms")
             for item in found {
-                print(item.sure ? "[x]" : "[ ]", item.place, item.detail, item.size.map { $0.formatted(.byteCount(style: .file)) } ?? "?")
+                say(item.sure ? "[x]" : "[ ]", item.place, item.detail, item.size.map { $0.formatted(.byteCount(style: .file)) } ?? "?")
             }
         }
-        // Sans cela, une sortie courte se perd quand elle passe par un tube.
-        fflush(stdout)
     }
 }
