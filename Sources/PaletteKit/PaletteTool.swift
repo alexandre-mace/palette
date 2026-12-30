@@ -1,5 +1,5 @@
 // Palette : la fenêtre de ⌘ Espace. Elle ouvre les apps et les Réglages, et cherche dans l'historique du
-// presse-papiers, les emojis et les icônes Lucide, en remplacement de Raycast.
+// presse-papiers, les emojis et les icônes Lucide, en remplacement de Raycast, et désinstalle une app avec ses fichiers.
 // Le module sert l'app autonome et l'app Tray, qui regroupe les outils sous une seule icône.
 import AppKit
 import Carbon
@@ -58,6 +58,7 @@ public final class PaletteTool: NSObject {
             let panel = PalettePanel(model: model)
             model.close = { [weak panel] in panel?.dismiss() }
             model.closeAndPaste = { [weak self] in self?.closeAndPaste() }
+            model.reopen = { [weak panel] in if panel?.isVisible == false { panel?.present() } }
             model.wrote = { [weak self] in self?.watcher.ignoreCurrent() }
             model.emptyHistory = { [weak self] in
                 if self?.enabled == false { return "L'historique est en pause" }

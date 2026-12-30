@@ -2,6 +2,7 @@
 
 La fenêtre de ⌘ Espace, à la place de Raycast : elle ouvre les apps et les pages de Réglages, et
 cherche dans l'historique du presse-papiers (⌃⌥V), les emojis (⌃⌥E) et les icônes Lucide (⌃⌥L).
+Elle désinstalle aussi une app avec ses fichiers.
 Toute la logique est dans `PaletteKit`, que [Tray](https://github.com/alexandre-mace/tray)
 embarque ; `Sources/Palette` n'est que l'app autonome. Les deux partagent les réglages et
 l'historique : une seule doit tourner à la fois.
@@ -22,6 +23,10 @@ l'historique : une seule doit tourner à la fois.
   vide, donc le menu et la fenêtre le disent.
 - **Le classement** (`Matcher.swift`) : le nom avant les mots-clés, le début avant le milieu. Une
   modification se juge sur de vraies recherches (« feu », « heart », « trash-2 »), pas sur les scores.
+- **La désinstallation** met tout à la corbeille, jamais plus loin, et ne touche aux fichiers que si l'app
+  est partie (`Uninstaller.swift`). `Leftovers.swift` coche ce qui porte l'identifiant ou le nom exact
+  de l'app, montre le reste sans le cocher, et écarte ce qui revient à une autre app installée. Une règle se juge sur
+  de vraies apps, sans rien supprimer : `PALETTE_LEFTOVERS=/Applications/X.app swift test --filter RealApp`.
 - **Lucide et les emojis** sont des JSON produits par `Tools/build-data.py`, à relancer pour une
   nouvelle version ; les licences sont à côté. Un emoji que macOS ne sait pas dessiner est écarté.
 - **Les ressources** : `Bundle.module` ne cherche qu'à la racine de l'app, où la signature n'admet

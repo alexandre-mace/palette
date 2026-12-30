@@ -2,7 +2,7 @@
 import AppKit
 
 enum Mode: String, CaseIterable {
-    case root, clipboard, emoji, lucide
+    case root, clipboard, emoji, lucide, uninstall
 
     var title: String {
         switch self {
@@ -10,6 +10,7 @@ enum Mode: String, CaseIterable {
         case .clipboard: "Presse-papiers"
         case .emoji: "Emojis"
         case .lucide: "Icônes Lucide"
+        case .uninstall: "Désinstaller une app"
         }
     }
 
@@ -19,6 +20,7 @@ enum Mode: String, CaseIterable {
         case .clipboard: "doc.on.clipboard"
         case .emoji: "face.smiling"
         case .lucide: "square.on.circle"
+        case .uninstall: "trash"
         }
     }
 
@@ -28,6 +30,7 @@ enum Mode: String, CaseIterable {
         case .clipboard: "Rechercher dans le presse-papiers"
         case .emoji: "Rechercher un emoji"
         case .lucide: "Rechercher une icône"
+        case .uninstall: "Choisir l'app à désinstaller"
         }
     }
 
@@ -37,6 +40,7 @@ enum Mode: String, CaseIterable {
         case .clipboard: ["clipboard history", "historique", "copier coller"]
         case .emoji: ["smiley", "emoticone"]
         case .lucide: ["icons", "svg"]
+        case .uninstall: ["uninstall", "supprimer", "app cleaner"]
         }
     }
 }
@@ -76,14 +80,16 @@ enum Launcher {
 
     // MARK: - Apps
 
-    private static func apps() -> [RootItem] {
+    static func appURLs() -> [URL] {
         let home = FileManager.default.homeDirectoryForCurrentUser
         let folders = ["/Applications", "/System/Applications", "/System/Cryptexes/App/System/Applications"]
             .map { URL(fileURLWithPath: $0) } + [home.appendingPathComponent("Applications")]
-        var urls = folders.flatMap { bundles(in: $0, depth: 2) }
-        urls.append(URL(fileURLWithPath: "/System/Library/CoreServices/Finder.app"))
+        return folders.flatMap { bundles(in: $0, depth: 2) } + [URL(fileURLWithPath: "/System/Library/CoreServices/Finder.app")]
+    }
+
+    private static func apps() -> [RootItem] {
         var seen = Set<String>()
-        let found = urls.compactMap { url -> (url: URL, title: String, file: String)? in
+        let found = appURLs().compactMap { url -> (url: URL, title: String, file: String)? in
             // Par chemin : deux raccourcis d'app créés par Raccourcis partagent le même identifiant.
             guard seen.insert(url.path).inserted else { return nil }
             let file = url.deletingPathExtension().lastPathComponent

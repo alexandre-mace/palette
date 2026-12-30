@@ -33,13 +33,23 @@ final class SnapshotTests: XCTestCase {
             panel.setFrameOrigin(NSPoint(x: -5_000, y: -5_000))
             panel.orderFrontRegardless()
             for (name, mode, query, moves) in [
-                ("root", Mode.root, "", 0), ("root-recherche", .root, "me", 1), ("clipboard", .clipboard, "", 1), ("clipboard-image", .clipboard, "", 2),
+                ("desinstaller", Mode.uninstall, "di", 0), ("desinstaller-detail", .uninstall, "", 3), ("root", .root, "", 0), ("root-recherche", .root, "me", 1), ("clipboard", .clipboard, "", 1), ("clipboard-image", .clipboard, "", 2),
                 ("clipboard-couleur", .clipboard, "ff88", 0), ("clipboard-vide", .clipboard, "zzz", 0),
                 ("emoji", .emoji, "", 1), ("emoji-recherche", .emoji, "coeur", 0), ("lucide", .lucide, "", 2), ("lucide-recherche", .lucide, "arrow", 0),
             ] {
                 model.open(mode)
                 RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3))
                 model.query = query
+                if name == "desinstaller-detail" {
+                    let library = NSHomeDirectory() + "/Library/"
+                    model.present(AppIdentity(url: URL(fileURLWithPath: "/System/Applications/Chess.app"), id: "com.fusee.macos", title: "Fusée"), size: 210_000_000, items: [
+                        Leftover(url: URL(fileURLWithPath: library + "Application Support/com.fusee.macos"), place: "Données", sure: true, size: 509_000_000),
+                        Leftover(url: URL(fileURLWithPath: library + "Caches/com.fusee.macos"), place: "Caches", sure: true, size: 70_000_000),
+                        Leftover(url: URL(fileURLWithPath: library + "Group Containers/AB12CD34EF.com.fusee.macos.shared"), place: "Données partagées", sure: true),
+                        Leftover(url: URL(fileURLWithPath: "/Library/LaunchDaemons/com.fusee.macos.helper.plist"), place: "Démarrage", sure: true, size: 4_000),
+                        Leftover(url: URL(fileURLWithPath: NSHomeDirectory() + "/.config/fusee"), place: "Réglages", sure: false, size: 156_000_000),
+                    ])
+                }
                 for _ in 0 ..< moves { _ = model.handle(.down) }
                 RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3))
                 let view = panel.contentView!

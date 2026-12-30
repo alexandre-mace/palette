@@ -28,6 +28,7 @@ cat > "$CONTENTS/Info.plist" <<'PLIST'
 <key>CFBundleExecutable</key><string>Palette</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>LSUIElement</key><true/>
+<key>NSAppleEventsUsageDescription</key><string>Palette demande au Finder de mettre à la corbeille les fichiers protégés d'une app désinstallée.</string>
 <key>LSMinimumSystemVersion</key><string>14.4</string>
 </dict></plist>
 PLIST

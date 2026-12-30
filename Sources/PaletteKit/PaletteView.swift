@@ -29,9 +29,13 @@ struct PaletteView: View {
                 }
                 .buttonStyle(.plain).foregroundStyle(.secondary).help("Revenir")
             }
-            TextField(model.mode.placeholder, text: $model.query)
-                .textFieldStyle(.plain).font(.system(size: 20)).focused($typing)
-                .autocorrectionDisabled()
+            if let removal = model.removal {
+                Text("Désinstaller \(removal.app.title)").font(.system(size: 20)).frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                TextField(model.mode.placeholder, text: $model.query)
+                    .textFieldStyle(.plain).font(.system(size: 20)).focused($typing)
+                    .autocorrectionDisabled()
+            }
         }
         .padding(.horizontal, 18)
         .frame(height: 58)
@@ -49,6 +53,8 @@ struct PaletteView: View {
             CellGrid(model: model, sections: model.icons, columns: PaletteModel.lucideColumns, empty: "Aucune icône") { icon in
                 Image(nsImage: icon.image).resizable().frame(width: 26, height: 26).accessibilityLabel(icon.name)
             }
+        case .uninstall:
+            if let removal = model.removal { RemovalView(model: model, removal: removal) } else { RootList(model: model) }
         }
     }
 }
@@ -157,6 +163,81 @@ private struct RootIcon: View {
     }
 
     private static let settings = NSWorkspace.shared.icon(forFile: "/System/Applications/System Settings.app")
+}
+
+// MARK: - Désinstallation
+
+private struct RemovalView: View {
+    @ObservedObject var model: PaletteModel
+    let removal: Removal
+
+    var body: some View {
+        switch removal.state {
+        case .searching: waiting("Recherche des fichiers de \(removal.app.title)…")
+        case .working: waiting("Mise à la corbeille…")
+        case .stopped(let text): Empty(text: text)
+        case .done(let text) where removal.items.isEmpty: Empty(text: text)
+        case .done(let text):
+            VStack(spacing: 0) {
+                Text(text).font(.system(size: 14)).padding(14)
+                Divider()
+                list
+            }
+        case .ready: list
+        }
+    }
+
+    private func waiting(_ text: String) -> some View {
+        VStack(spacing: 12) {
+            ProgressView().controlSize(.small)
+            Text(text).font(.system(size: 14)).foregroundStyle(.secondary)
+        }
+    }
+
+    private var list: some View {
+        Results(model: model) {
+            if removal.state == .ready {
+                SectionTitle(title: "App")
+                row(0, icon: { Image(nsImage: NSWorkspace.shared.icon(forFile: removal.app.url.path)).resizable().frame(width: 22, height: 22) },
+                    title: removal.app.title, detail: removal.app.url.path, size: removal.appSize)
+            }
+            ForEach([true, false], id: \.self) { sure in
+                let part = Array(removal.items.enumerated()).filter { $0.element.sure == sure }
+                if !part.isEmpty {
+                    SectionTitle(title: sure ? "Ses fichiers" : "Peut-être à elle, à vérifier")
+                    ForEach(part, id: \.element.id) { index, item in
+                        let on = removal.checked.contains(item.id)
+                        row(index + 1, icon: {
+                            Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.system(size: 16))
+                                .foregroundStyle(on ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
+                                .opacity(removal.state == .ready ? 1 : 0)
+                        }, title: item.place, detail: item.url.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"), size: item.size)
+                            .accessibilityValue(on ? "coché" : "décoché")
+                    }
+                }
+            }
+        }
+    }
+
+    private func row(_ index: Int, @ViewBuilder icon: () -> some View, title: String, detail: String, size: Int64?) -> some View {
+        HStack(spacing: 10) {
+            icon().frame(width: 24)
+            Text(title).font(.system(size: 13)).frame(width: 130, alignment: .leading)
+            Text(detail).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+            Spacer(minLength: 8)
+            Text(size.map(fileSize) ?? "").font(.system(size: 12)).foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 10).frame(height: 32)
+        .modifier(Highlight(on: index == model.selection))
+        .onTapGesture { model.select(index); model.toggleLeftover() }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(index == model.selection ? [.isButton, .isSelected] : .isButton)
+        .id(index)
+    }
+}
+
+private func fileSize(_ bytes: Int64) -> String {
+    bytes == 0 ? "vide" : bytes.formatted(.byteCount(style: .file).locale(Locale(identifier: "fr_FR")))
 }
 
 // MARK: - Grilles
@@ -399,6 +480,7 @@ private struct Footer: View {
         case .clipboard: ""
         case .emoji: model.selectedEmoji?.label ?? ""
         case .lucide: model.selectedIcon?.name ?? ""
+        case .uninstall: model.removal.map { $0.state == .ready ? "\($0.chosen.count + 1) éléments, \(fileSize($0.bytes))" : "" } ?? ""
         }
     }
 
@@ -409,6 +491,14 @@ private struct Footer: View {
             [("Coller", "↩"), ("Texte brut", "⇧↩"), ("Copier", "⌘↩"), (model.selectedClip?.pinned == true ? "Retirer" : "Favori", "⌘P"),
              ("Supprimer", "⌘⌫"), ("Filtrer", "⇥")]
         case .emoji: [("Coller", "↩"), ("Copier", "⌘↩")]
+        case .uninstall:
+            switch model.removal?.state {
+            case nil: [("Voir ses fichiers", "↩")]
+            case .ready: [("Cocher", "↩"), ("Montrer", "⌘↩"), ("Mettre à la corbeille", "⌘⌫")]
+            case .done where model.removal?.items.isEmpty == false: [("Montrer", "⌘↩"), ("Revenir", "esc")]
+            case .searching, .stopped, .done: [("Revenir", "esc")]
+            case .working: []
+            }
         case .lucide: [("Coller le composant", "↩"), ("Coller le nom", "⇧↩"), ("Copier le SVG", "⌘↩")]
         }
     }

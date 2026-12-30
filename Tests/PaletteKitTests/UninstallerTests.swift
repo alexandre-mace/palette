@@ -1,0 +1,87 @@
+import XCTest
+@testable import PaletteKit
+
+/// La corbeille est remplacée par un effacement dans un dossier temporaire.
+final class UninstallerTests: XCTestCase {
+    private var root: URL!
+    private var app: AppIdentity!
+    private var items: [Leftover] = []
+    private var refusing: Set<String> = []
+    private var finder: [URL] = []
+
+    override func setUpWithError() throws {
+        root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        for name in ["Fusée.app", "réglages", "données"] { try Data().write(to: root.appendingPathComponent(name)) }
+        app = AppIdentity(url: root.appendingPathComponent("Fusée.app"), id: "com.fusee.macos", title: "Fusée")
+        items = ["réglages", "données"].map { Leftover(url: root.appendingPathComponent($0), place: "Réglages", sure: true, size: 1) }
+        (refusing, finder) = ([], [])
+    }
+
+    override func tearDown() { try? FileManager.default.removeItem(at: root) }
+
+    private func uninstaller(quits: Bool = true) -> Uninstaller {
+        Uninstaller(quit: { _ in quits }, unload: { _ in },
+                    trash: { [unowned self] url in
+                        !refusing.contains(url.lastPathComponent) && (try? FileManager.default.removeItem(at: url)) != nil
+                    },
+                    trashWithFinder: { [unowned self] in finder += $0 })
+    }
+
+    private var left: Set<String> { Set((try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []) }
+
+    func testEverythingGoes() {
+        let result = uninstaller().run(app, items: items)
+        XCTAssertEqual(result.trashed.count, 3)
+        XCTAssertEqual(result.refused, [])
+        XCTAssertNil(result.stopped)
+        XCTAssertEqual(left, [])
+        XCTAssertEqual(finder, [])
+    }
+
+    func testAnAppThatStaysOpenKeepsEverything() {
+        XCTAssertNotNil(uninstaller(quits: false).run(app, items: items).stopped)
+        XCTAssertEqual(left.count, 3)
+    }
+
+    func testARefusedAppKeepsItsFiles() {
+        refusing = ["Fusée.app"]
+        XCTAssertNotNil(uninstaller().run(app, items: items).stopped)
+        XCTAssertEqual(left.count, 3)
+        XCTAssertEqual(finder.map(\.lastPathComponent), ["Fusée.app"])
+    }
+
+    func testARefusedFileGoesThroughTheFinderAndIsReported() {
+        refusing = ["données"]
+        let result = uninstaller().run(app, items: items)
+        XCTAssertEqual(finder.map(\.lastPathComponent), ["données"])
+        XCTAssertEqual(result.refused.map(\.lastPathComponent), ["données"])
+        XCTAssertNil(result.stopped)
+    }
+
+    func testAppleAppsAreNotOffered() {
+        let url = URL(fileURLWithPath: "/Applications/Safari.app")
+        XCTAssertFalse(Uninstaller.canRemove(url, id: "com.apple.Safari"))
+        XCTAssertFalse(Uninstaller.canRemove(URL(fileURLWithPath: "/System/Applications/X.app"), id: "com.x.y"))
+        XCTAssertTrue(Uninstaller.canRemove(url, id: "com.x.y"))
+    }
+
+    func testUncheckedFilesStay() throws {
+        let model = PaletteModel(store: try ClipStore(folder: root.appendingPathComponent("base")),
+                                 usage: Usage(file: root.appendingPathComponent("usage.json")))
+        model.uninstaller = uninstaller()
+        let shown = expectation(description: "résultat montré")
+        model.reopen = { shown.fulfill() }
+        model.open(.uninstall)
+        items[1] = Leftover(url: items[1].url, place: "Données", sure: false, size: 1)
+        model.present(app, size: 1, items: items)
+        // ↩ sur l'app ne fait rien : seule ⌘⌫ retire.
+        _ = model.handle(.enter)
+        XCTAssertEqual(model.removal?.chosen.map(\.url), [items[0].url])
+        XCTAssertEqual(left.count, 4)
+        _ = model.handle(.delete)
+        wait(for: [shown], timeout: 5)
+        XCTAssertEqual(left, ["données", "base"])
+        XCTAssertEqual(model.removal?.state, .done("Fusée est à la corbeille, avec tous ses fichiers."))
+    }
+}

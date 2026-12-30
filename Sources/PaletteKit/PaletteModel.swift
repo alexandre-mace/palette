@@ -22,6 +22,7 @@ final class PaletteModel: ObservableObject {
     @Published private(set) var clips: [Section<Clip>] = []
     @Published private(set) var emojis: [Section<Emoji>] = []
     @Published private(set) var icons: [Section<LucideIcon>] = []
+    @Published private(set) var removal: Removal?
     /// Change à chaque ouverture, pour remettre le curseur dans le champ et la liste en haut.
     @Published private(set) var session = 0
 
@@ -37,6 +38,9 @@ final class PaletteModel: ObservableObject {
     var closeAndPaste: () -> Void = {}
     /// Ce que dit l'historique vide, selon que l'enregistrement tourne ou non.
     var emptyHistory: () -> String = { "Ce que tu copies apparaîtra ici" }
+    /// Remontre la fenêtre, fermée par une demande de mot de passe.
+    var reopen: () -> Void = {}
+    var uninstaller = Uninstaller()
     /// À appeler après chaque écriture dans le presse-papiers.
     var wrote: () -> Void = {}
 
@@ -54,7 +58,7 @@ final class PaletteModel: ObservableObject {
             let found = Launcher.commands + Launcher.scan()
             DispatchQueue.main.async {
                 self.items = found
-                if self.mode == .root { self.refresh(keepingSelection: true) }
+                if self.mode == .root || self.mode == .uninstall { self.refresh(keepingSelection: true) }
             }
         }
     }
@@ -62,12 +66,14 @@ final class PaletteModel: ObservableObject {
     private func show(_ mode: Mode) {
         self.mode = mode
         filter = nil
+        removal = nil
         query = ""
         session += 1
         refresh()
     }
 
     func goBack() {
+        if removal != nil { return show(.uninstall) }
         guard mode != .root, cameFromRoot else { return close() }
         cameFromRoot = false
         show(.root)
@@ -97,6 +103,13 @@ final class PaletteModel: ObservableObject {
             icons = catalogSections(Catalog.lucide, found: Catalog.searchLucide(query), prefix: "lucide:", key: \.name,
                                     frequent: Self.lucideColumns * 2) { [Section(title: "Toutes les icônes", items: $0)] }
             rows = Grid.rows(icons.map(\.items.count), columns: Self.lucideColumns)
+        case .uninstall:
+            if let removal {
+                rows = Grid.rows([1 + removal.items.count], columns: 1)
+            } else {
+                roots = removableSections()
+                rows = Grid.rows(roots.map(\.items.count), columns: 1)
+            }
         }
         let last = max(0, (rows.last?.upperBound ?? 1) - 1)
         guard !keepingSelection else { return selection = min(selection, last) }
@@ -116,6 +129,17 @@ final class PaletteModel: ObservableObject {
             .compactMap { byID[$0] }.prefix(6)
         return [Section(title: "Commandes", items: Launcher.commands), Section(title: "Souvent utilisés", items: Array(recent))]
             .filter { !$0.items.isEmpty }
+    }
+
+    private func removableSections() -> [Section<RootItem>] {
+        let apps = items.filter { item in
+            guard case .app(let url) = item.target, let app = AppIdentity(brief: url) else { return false }
+            return Uninstaller.canRemove(url, id: app.id)
+        }
+        let found = query.trimmingCharacters(in: .whitespaces).isEmpty
+            ? apps.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+            : Launcher.search(query, in: apps, usage: usage)
+        return found.isEmpty ? [] : [Section(title: "Apps installées", items: found)]
     }
 
     private func clipSections() -> [Section<Clip>] {
@@ -204,11 +228,81 @@ final class PaletteModel: ObservableObject {
             guard let clip = selectedClip else { return true }
             attempt { try store.setPinned(clip.id, !clip.pinned) }
             refreshKeepingClip(clip.id)
+        case .delete where removal != nil: remove()
         case .delete:
             guard let clip = selectedClip else { return false }
             attempt { try store.delete(clip.id) }
         }
         return true
+    }
+
+    // MARK: - Désinstallation
+
+    private func choose(_ url: URL) {
+        guard let brief = AppIdentity(brief: url) else { return NSSound.beep() }
+        query = ""
+        removal = Removal(app: brief)
+        refresh()
+        DispatchQueue.global(qos: .userInitiated).async {
+            let app = AppIdentity(full: url) ?? brief
+            let others = Launcher.appURLs().filter { $0 != url }.compactMap(AppIdentity.init(brief:))
+            let items = Leftovers(app: app, others: others).find(), size = Leftovers.size(url)
+            DispatchQueue.main.async { self.present(app, size: size, items: items) }
+        }
+    }
+
+    func present(_ app: AppIdentity, size: Int64?, items: [Leftover]) {
+        guard removal == nil || removal?.app.url == app.url else { return }
+        removal = Removal(app: app, appSize: size, items: items, checked: Set(items.filter(\.sure).map(\.id)), state: .ready)
+        refresh()
+    }
+
+    /// Coche ou décoche. La première ligne est l'app, toujours retirée.
+    func toggleLeftover() {
+        guard removal?.state == .ready, selection > 0, let item = removal?.items[selection - 1] else { return }
+        if removal?.checked.remove(item.id) == nil { removal?.checked.insert(item.id) }
+    }
+
+    private func remove() {
+        guard let current = removal, current.state == .ready else { return }
+        removal?.state = .working
+        log.notice("désinstallation : \(current.app.id, privacy: .public), \(current.chosen.count) éléments")
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result = self.uninstaller.run(current.app, items: current.chosen)
+            DispatchQueue.main.async { self.finish(current, result) }
+        }
+    }
+
+    private func finish(_ old: Removal, _ result: Uninstaller.Result) {
+        log.notice("désinstallation finie : \(result.trashed.count) à la corbeille, \(result.refused.count) refusés")
+        var new = old
+        new.items = old.items.filter { result.refused.contains($0.url) }
+        new.checked = []
+        if let stopped = result.stopped {
+            new.state = .stopped(stopped)
+        } else {
+            items.removeAll { $0.id == "app:\(old.app.url.path)" }
+            new.state = .done(result.refused.isEmpty ? "\(old.app.title) est à la corbeille, avec tous ses fichiers."
+                : "\(old.app.title) est à la corbeille. macOS a refusé ces éléments, à supprimer dans le Finder.")
+        }
+        mode = .uninstall
+        removal = new
+        refresh()
+        // L'app elle-même n'est plus dans la liste.
+        if !new.items.isEmpty { selection = 1 }
+        reopen()
+    }
+
+    private func revealInFinder() {
+        guard let removal else { return }
+        let url: URL
+        switch removal.state {
+        case .ready: url = selection == 0 ? removal.app.url : removal.items[selection - 1].url
+        case .done where !removal.items.isEmpty: url = removal.items[max(selection, 1) - 1].url
+        default: return
+        }
+        close()
+        NSWorkspace.shared.activateFileViewerSelecting([url])
     }
 
     private func attempt(_ change: () throws -> Void) {
@@ -247,6 +341,9 @@ final class PaletteModel: ObservableObject {
             usage.record("emoji:" + emoji.emoji)
             Paster.write(emoji.emoji)
             finish(action)
+        case .uninstall:
+            if removal != nil { return action == .copy ? revealInFinder() : toggleLeftover() }
+            if case .app(let url) = item(roots)?.target { choose(url) }
         case .lucide:
             guard let icon = selectedIcon else { return }
             usage.record("lucide:" + icon.name)
