@@ -224,9 +224,13 @@ public final class PaletteTool: NSObject {
         onChange?()
     }
 
+    /// Une autorisation de macOS manque.
+    public var needsAccess: Bool { enabled && (PasteboardWatcher.denied || !Paster.allowed) }
+
     public var subtitle: String {
         guard enabled else { return "En pause" }
         if PasteboardWatcher.denied { return "Lecture refusée par macOS" }
+        if !Paster.allowed { return "Collage direct à autoriser" }
         let count = store?.clips.count ?? 0
         return count == 0 ? "Rien pour l'instant" : count == 1 ? "1 copie gardée" : "\(count) copies gardées"
     }
@@ -247,6 +251,12 @@ public final class PaletteTool: NSObject {
     public func settingsItems() -> [NSMenuItem] {
         let settings = NSMenuItem(title: "Presse-papiers", action: nil, keyEquivalent: "")
         settings.image = NSImage(systemSymbolName: "doc.on.clipboard", accessibilityDescription: nil)
+        settings.submenu = historyMenu()
+        return [settings, cleaningItem()] + accessItems()
+    }
+
+    /// La durée de garde, les apps exclues et l'effacement.
+    public func historyMenu() -> NSMenu {
         let menu = NSMenu()
 
         menu.addItem(.sectionHeader(title: "Garder les copies"))
@@ -279,11 +289,19 @@ public final class PaletteTool: NSObject {
         clear.isEnabled = store?.clips.contains { !$0.pinned } ?? false
         menu.addItem(clear)
         menu.autoenablesItems = false
-        settings.submenu = menu
+        return menu
+    }
+
+    public func cleaningItem() -> NSMenuItem {
         let cleaning = item("Proposer de nettoyer une app jetée", #selector(cleaningToggled))
         cleaning.image = NSImage(systemSymbolName: "trash", accessibilityDescription: nil)
         cleaning.state = cleansTrashed ? .on : .off
-        var items = [settings, cleaning]
+        return cleaning
+    }
+
+    /// Les autorisations de macOS qui manquent.
+    public func accessItems() -> [NSMenuItem] {
+        var items: [NSMenuItem] = []
         if PasteboardWatcher.denied {
             let access = item("Autoriser la lecture du presse-papiers…", #selector(accessClicked))
             access.image = NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: nil)
