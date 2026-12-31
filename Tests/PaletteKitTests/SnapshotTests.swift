@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 import XCTest
 @testable import PaletteKit
 
@@ -26,7 +27,16 @@ final class SnapshotTests: XCTestCase {
             usage.record(key)
         }
 
-        let model = PaletteModel(store: store, usage: usage)
+        let pins = Pins(file: folder.appendingPathComponent("pins.json"))
+        ["app:/System/Applications/Notes.app", "setting:com.apple.settings.Storage"].forEach(pins.toggle)
+        let model = PaletteModel(store: store, usage: usage, pins: pins)
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        model.findFiles = { query, _, _, then in
+            guard query != "zz" else { return then([]) }
+            then([("Documents/Mémoire de fin d'études, version relue et corrigée avant impression.pdf", UTType.pdf), ("Documents/Clients/2026/Trimestre 4/Menus", .folder),
+                  ("Library/Mobile Documents/com~apple~CloudDocs/Photos/mer.jpg", .jpeg)]
+                .map { FileSearch.item(.init(url: URL(fileURLWithPath: home + "/" + $0.0), type: $0.1, date: Date())) })
+        }
         for appearance in [NSAppearance.Name.aqua, .darkAqua] {
             let panel = PalettePanel(model: model)
             panel.appearance = NSAppearance(named: appearance)
@@ -36,7 +46,7 @@ final class SnapshotTests: XCTestCase {
             model.translate = { _, _, _ in "J'ai relu la page : il reste deux liens cassés, et le titre dépasse sur mobile." }
             for (name, mode, query, moves) in [
                 ("traduire", Mode.translate, "I proofread the page: two links are still broken, and the title overflows on mobile.", 0), ("traduire-vide", .translate, "", 0), ("debit", .speed, "", 0),
-                ("desinstaller", .uninstall, "di", 0), ("desinstaller-detail", .uninstall, "", 3), ("desinstaller-jetee", .uninstall, "", 0), ("root", .root, "", 0), ("root-recherche", .root, "me", 1), ("clipboard", .clipboard, "", 1), ("clipboard-image", .clipboard, "", 2),
+                ("desinstaller", .uninstall, "di", 0), ("desinstaller-detail", .uninstall, "", 3), ("desinstaller-jetee", .uninstall, "", 0), ("root", .root, "", 0), ("root-recherche", .root, "me", 1), ("root-fichier", .root, "mém", 1), ("root-calcul", .root, "1250 x 3 + 20%", 0), ("root-rien", .root, "zz", 0), ("clipboard", .clipboard, "", 1), ("clipboard-image", .clipboard, "", 2),
                 ("clipboard-couleur", .clipboard, "ff88", 0), ("clipboard-vide", .clipboard, "zzz", 0),
                 ("emoji", .emoji, "", 1), ("emoji-recherche", .emoji, "coeur", 0), ("lucide", .lucide, "", 2), ("lucide-recherche", .lucide, "arrow", 0),
             ] {

@@ -116,7 +116,7 @@ final class UninstallerTests: XCTestCase {
 
     func testAnOfferIgnoresAKeyMeantForTheFinder() throws {
         let model = PaletteModel(store: try ClipStore(folder: root.appendingPathComponent("base")),
-                                 usage: Usage(file: root.appendingPathComponent("usage.json")))
+                                 usage: Usage(file: root.appendingPathComponent("usage.json")), pins: Pins(file: root.appendingPathComponent("pins.json")))
         model.uninstaller = uninstaller()
         var closed = false
         model.close = { closed = true }
@@ -150,7 +150,7 @@ final class UninstallerTests: XCTestCase {
     func testAnotherScreenNeverRemovesAnApp() throws {
         let store = try ClipStore(folder: root.appendingPathComponent("base"))
         try store.add(NewClip(kind: .text, text: "copie"))
-        let model = PaletteModel(store: store, usage: Usage(file: root.appendingPathComponent("usage.json")))
+        let model = PaletteModel(store: store, usage: Usage(file: root.appendingPathComponent("usage.json")), pins: Pins(file: root.appendingPathComponent("pins.json")))
         model.uninstaller = Uninstaller(quit: { _ in XCTFail("rien à désinstaller"); return false })
         model.open(.clipboard)
         // La recherche se termine après le départ de l'écran.
@@ -173,7 +173,7 @@ final class UninstallerTests: XCTestCase {
 
     func testUncheckedFilesStay() throws {
         let model = PaletteModel(store: try ClipStore(folder: root.appendingPathComponent("base")),
-                                 usage: Usage(file: root.appendingPathComponent("usage.json")))
+                                 usage: Usage(file: root.appendingPathComponent("usage.json")), pins: Pins(file: root.appendingPathComponent("pins.json")))
         model.uninstaller = uninstaller()
         let shown = expectation(description: "résultat montré")
         model.reopen = { shown.fulfill() }

@@ -1,5 +1,6 @@
 // Ce que montre la fenêtre : le champ, la liste ou la grille, et le rappel des touches.
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct PaletteView: View {
     @ObservedObject var model: PaletteModel
@@ -141,9 +142,9 @@ private struct RootList: View {
     private func row(_ item: RootItem, index: Int) -> some View {
         HStack(spacing: 12) {
             RootIcon(target: item.target).frame(width: 26, height: 26)
-            Text(item.title).font(.system(size: 14)).lineLimit(1)
-            Spacer()
-            Text(item.detail).font(.system(size: 12)).foregroundStyle(.secondary)
+            Text(item.title).font(.system(size: 14)).lineLimit(1).truncationMode(.middle).layoutPriority(1)
+            Spacer(minLength: 12)
+            Text(item.detail).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
         }
         .padding(.horizontal, 10).frame(height: 38)
         .modifier(Highlight(on: index == model.selection))
@@ -161,6 +162,10 @@ private struct RootIcon: View {
         case .setting: Image(nsImage: Self.settings).resizable()
         case .mode(let mode): badge(mode.symbol)
         case .tool(let tool): badge(tool.symbol)
+        // L'icône du type, pas celle du fichier : la lire demanderait l'accès à Documents ou au Bureau.
+        case .file(_, let type): Image(nsImage: NSWorkspace.shared.icon(for: type ?? .data)).resizable()
+        case .result: badge("equal")
+        case .finder: Image(nsImage: Self.finder).resizable()
         }
     }
 
@@ -170,6 +175,7 @@ private struct RootIcon: View {
             .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.accentColor.gradient))
     }
 
+    private static let finder = NSWorkspace.shared.icon(forFile: "/System/Library/CoreServices/Finder.app")
     private static let settings = NSWorkspace.shared.icon(forFile: "/System/Applications/System Settings.app")
 }
 
@@ -575,7 +581,16 @@ private struct Footer: View {
 
     private var hints: [(label: String, key: String)] {
         switch model.mode {
-        case .root: return [("Ouvrir", "↩")]
+        case .root:
+            guard let item = model.selectedRoot else { return [] }
+            let pin = (model.isPinned(item) ? "Retirer des favoris" : "Épingler", "⌘P")
+            return switch item.target {
+            case .result: [("Coller", "↩"), ("Copier", "⌘↩")]
+            case .file: [("Ouvrir", "↩"), ("Montrer dans le Finder", "⌘↩")]
+            case .app: [("Ouvrir", "↩"), ("Montrer dans le Finder", "⌘↩"), pin]
+            case .setting: [("Ouvrir", "↩"), pin]
+            case .mode, .tool, .finder: [("Ouvrir", "↩")]
+            }
         case .clipboard:
             return [("Coller", "↩"), ("Texte brut", "⇧↩"), ("Copier", "⌘↩"), (model.selectedClip?.pinned == true ? "Retirer" : "Favori", "⌘P"),
              ("Supprimer", "⌘⌫"), ("Filtrer", "⇥")]

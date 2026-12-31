@@ -15,7 +15,13 @@ final class PaletteModel: ObservableObject {
     static let lucideColumns = 9
 
     @Published private(set) var mode = Mode.root
-    @Published var query = "" { didSet { if query != oldValue { refresh() } } }
+    @Published var query = "" {
+        didSet {
+            guard query != oldValue else { return }
+            if mode == .root { searchFiles() }
+            refresh()
+        }
+    }
     @Published private(set) var selection = 0
     @Published private(set) var filter: ClipKind?
     @Published private(set) var roots: [Section<RootItem>] = []
@@ -30,6 +36,8 @@ final class PaletteModel: ObservableObject {
 
     let store: ClipStore
     private let usage: Usage
+    private let pins: Pins
+    private var files: [RootItem] = []
     private var items = Launcher.commands
     /// Vrai quand Échap ramène à l'accueil au lieu de fermer.
     private(set) var cameFromRoot = false
@@ -44,6 +52,7 @@ final class PaletteModel: ObservableObject {
     var reopen: () -> Void = {}
     var onClosed: () -> Void = {}
     var uninstaller = Uninstaller()
+    var findFiles = FileSearch.find
     var translate = Translator.translate
     /// Le texte sélectionné dans l'app du dessous, à traduire d'office.
     var selectedText: () -> String? = { nil }
@@ -55,9 +64,10 @@ final class PaletteModel: ObservableObject {
     /// À appeler après chaque écriture dans le presse-papiers.
     var wrote: () -> Void = {}
 
-    init(store: ClipStore, usage: Usage) {
+    init(store: ClipStore, usage: Usage, pins: Pins) {
         self.store = store
         self.usage = usage
+        self.pins = pins
     }
 
     // MARK: - Ouverture
@@ -77,6 +87,7 @@ final class PaletteModel: ObservableObject {
     private func show(_ mode: Mode) {
         self.mode = mode
         filter = nil
+        files = []
         removal = nil
         reversed = false
         cancelMeasure()
@@ -145,16 +156,45 @@ final class PaletteModel: ObservableObject {
     }
 
     private func rootSections() -> [Section<RootItem>] {
-        if !query.trimmingCharacters(in: .whitespaces).isEmpty {
-            let found = Launcher.search(query, in: items, usage: usage)
-            return found.isEmpty ? [] : [Section(title: "Résultats", items: Array(found.prefix(30)))]
+        let text = query.trimmingCharacters(in: .whitespaces)
+        if !text.isEmpty {
+            let result = Calculator.evaluate(text).map {
+                RootItem(id: "result", title: Calculator.format($0, grouped: true), detail: "Résultat",
+                         target: .result(Calculator.format($0, grouped: false)), match: "", keywords: [])
+            }
+            let finder = RootItem(id: "finder", title: "Chercher « \(text) » dans le Finder", detail: "Recherche complète",
+                                  target: .finder(text), match: "", keywords: [])
+            return [Section(title: "Calcul", items: [result].compactMap { $0 }),
+                    Section(title: "Résultats", items: Array(Launcher.search(query, in: items, usage: usage).prefix(30))),
+                    Section(title: "Fichiers et dossiers", items: files), Section(title: "Ailleurs", items: [finder])]
+                .filter { !$0.items.isEmpty }
         }
         let byID = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let recent = (usage.top("app:", limit: 6).map { "app:" + $0 } + usage.top("setting:", limit: 3).map { "setting:" + $0 })
             .sorted { usage.weight($0) > usage.weight($1) }
-            .compactMap { byID[$0] }.prefix(6)
-        return [Section(title: "Commandes", items: Launcher.commands), Section(title: "Souvent utilisés", items: Array(recent))]
+            .filter { !pins.ids.contains($0) }.compactMap { byID[$0] }.prefix(6)
+        return [Section(title: "Favoris", items: pins.ids.compactMap { byID[$0] }), Section(title: "Commandes", items: Launcher.commands), Section(title: "Souvent utilisés", items: Array(recent))]
             .filter { !$0.items.isEmpty }
+    }
+
+    /// Les fichiers arrivent après le reste, sous la sélection qu'ils ne déplacent pas.
+    private func searchFiles() {
+        let text = query.trimmingCharacters(in: .whitespaces)
+        guard text.count >= FileSearch.minimum else { return files = [] }
+        // En attendant, ceux d'avant qui répondent encore.
+        files.removeAll { Matcher.score(Matcher.fold(text), title: $0.match) == nil }
+        let typed = query
+        findFiles(text, { [usage] in usage.weight($0) }, { [weak self] in self?.mode == .root && self?.query == typed }) { [weak self] found in
+            guard let self else { return }
+            let chosen = self.selection > 0 ? self.selectedRoot?.id : nil
+            self.files = found
+            self.refreshKeepingRoot(chosen)
+        }
+    }
+
+    private func refreshKeepingRoot(_ id: String?) {
+        refresh(keepingSelection: true)
+        if let index = roots.flatMap(\.items).firstIndex(where: { $0.id == id }) { selection = index }
     }
 
     private func removableSections() -> [Section<RootItem>] {
@@ -213,6 +253,8 @@ final class PaletteModel: ObservableObject {
         return nil
     }
 
+    var selectedRoot: RootItem? { mode == .root ? item(roots) : nil }
+    func isPinned(_ item: RootItem) -> Bool { pins.ids.contains(item.id) }
     var selectedClip: Clip? { mode == .clipboard ? item(clips) : nil }
     var selectedEmoji: Emoji? { mode == .emoji ? item(emojis) : nil }
     var selectedIcon: LucideIcon? { mode == .lucide ? item(icons) : nil }
@@ -251,6 +293,10 @@ final class PaletteModel: ObservableObject {
             guard mode == .clipboard else { return true }
             let all: [ClipKind?] = [nil] + ClipKind.allCases
             setFilter(all[(all.firstIndex(of: filter)! + step + all.count) % all.count])
+        case .pin where mode == .root:
+            guard let item = selectedRoot, item.canPin else { return true }
+            pins.toggle(item.id)
+            refreshKeepingRoot(item.id)
         case .pin:
             guard let clip = selectedClip else { return true }
             attempt { try store.setPinned(clip.id, !clip.pinned) }
@@ -442,9 +488,26 @@ final class PaletteModel: ObservableObject {
     func run(_ action: Action) {
         switch mode {
         case .root:
-            guard let item = item(roots) else { return }
-            usage.record(item.id)
+            guard let item = selectedRoot else { return }
             switch item.target {
+            case .result(let text):
+                Paster.write(text)
+                return finish(action)
+            case .finder(let text):
+                close()
+                if !NSWorkspace.shared.showSearchResults(forQueryString: text) { NSSound.beep() }
+                return
+            case .app(let url) where action == .copy, .file(let url, _) where action == .copy:
+                close()
+                return NSWorkspace.shared.activateFileViewerSelecting([url])
+            default: usage.record(item.id)
+            }
+            switch item.target {
+            case .result, .finder: break
+            case .file(let url, _):
+                close()
+                // Refusé : fichier effacé depuis, ou sans app pour l'ouvrir. Le Finder montre au moins où il est.
+                if !NSWorkspace.shared.open(url) { NSWorkspace.shared.activateFileViewerSelecting([url]) }
             case .mode(let mode):
                 cameFromRoot = true
                 show(mode)

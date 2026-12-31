@@ -1,5 +1,6 @@
-// Ce que ⌘ Espace trouve : nos commandes, les apps et les pages des Réglages Système.
+// Ce que ⌘ Espace trouve tout de suite : nos commandes, les apps et les pages des Réglages Système.
 import AppKit
+import UniformTypeIdentifiers
 
 enum Mode: String, CaseIterable {
     case root, clipboard, emoji, lucide, translate, speed, uninstall
@@ -30,7 +31,7 @@ enum Mode: String, CaseIterable {
 
     var placeholder: String {
         switch self {
-        case .root: "Rechercher une app ou une commande"
+        case .root: "Rechercher une app, un fichier ou une commande"
         case .clipboard: "Rechercher dans le presse-papiers"
         case .emoji: "Rechercher un emoji"
         case .lucide: "Rechercher une icône"
@@ -80,7 +81,13 @@ enum Tool: String {
 }
 
 struct RootItem {
-    enum Target { case mode(Mode), tool(Tool), app(URL), setting(String) }
+    enum Target {
+        case mode(Mode), tool(Tool), app(URL), setting(String), file(URL, UTType?)
+        /// Le résultat d'un calcul, tel qu'il se colle.
+        case result(String)
+        /// La recherche complète du Finder.
+        case finder(String)
+    }
 
     let id: String
     let title: String
@@ -90,6 +97,14 @@ struct RootItem {
     let keywords: [String]
     /// Vrai pour une app que la désinstallation peut retirer.
     var removable = false
+
+    /// Seuls les apps et les réglages s'épinglent : les commandes sont toujours là.
+    var canPin: Bool {
+        switch target {
+        case .app, .setting: true
+        default: false
+        }
+    }
 }
 
 enum Launcher {

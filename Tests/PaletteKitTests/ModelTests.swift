@@ -11,7 +11,7 @@ final class ModelTests: XCTestCase {
         let store = try ClipStore(folder: folder)
         for text in ["favori", "https://exemple.fr", "dernière"] { try store.add(NewClip(kind: .of(text), text: text)) }
         try store.setPinned(store.clips.last!.id, true)
-        model = PaletteModel(store: store, usage: Usage(file: folder.appendingPathComponent("usage.json")))
+        model = PaletteModel(store: store, usage: Usage(file: folder.appendingPathComponent("usage.json")), pins: Pins(file: folder.appendingPathComponent("pins.json")))
     }
 
     override func tearDown() { try? FileManager.default.removeItem(at: folder) }

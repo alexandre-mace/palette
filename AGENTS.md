@@ -1,7 +1,7 @@
 # Palette
 
-La fenêtre de ⌘ Espace, à la place de Raycast : elle ouvre les apps et les pages de Réglages, et
-cherche dans l'historique du presse-papiers (⌃⌥V), les emojis (⌃⌥E) et les icônes Lucide (⌃⌥L).
+La fenêtre de ⌘ Espace, à la place de Raycast et de Spotlight : elle ouvre les apps, les pages de Réglages
+et les fichiers, calcule, et cherche dans l'historique du presse-papiers (⌃⌥V), les emojis (⌃⌥E) et les icônes Lucide (⌃⌥L).
 Elle traduit (⌃⌥T), prend une couleur (⌃⌥C), bloque le clavier le temps de le nettoyer, teste la connexion
 et désinstalle une app avec ses fichiers.
 Toute la logique est dans `PaletteKit`, que [Tray](https://github.com/alexandre-mace/tray)
@@ -22,6 +22,12 @@ l'historique : une seule doit tourner à la fois.
   extension de navigateur qui ne le marque pas ne se reconnaît pas.
 - **La lecture du presse-papiers** peut être refusée par macOS (`NSPasteboard.accessBehavior`) : l'historique resterait
   vide, donc le menu et la fenêtre le disent.
+- **Les favoris** (`Pins.swift`) : ⌘P épingle une app ou un réglage en haut de l'accueil, au-dessus des commandes.
+- **Les fichiers** (`FileSearch.swift`) viennent de l'index de Spotlight (`MDQuery`), par début de mot : « contient »
+  est dix fois plus lent. Leurs attributs se lisent en un lot (`MDItemsCopyAttributes`), jamais un par un. Le code source,
+  `node_modules`, `vendor` et la Bibliothèque sont écartés. Une app sans autorisation reçoit tout l'index ; lire l'icône
+  propre à un fichier demanderait un accès, d'où l'icône de son type. Les fichiers arrivent après le reste, sans déplacer la sélection.
+- **Le calcul** (`Calculator.swift`) a son propre analyseur : `NSExpression` ferme l'app sur une saisie incomplète.
 - **Le classement** (`Matcher.swift`) : le nom avant les mots-clés, le début avant le milieu. Une
   modification se juge sur de vraies recherches (« feu », « heart », « trash-2 »), pas sur les scores.
 - **La désinstallation** met les fichiers à la corbeille, jamais plus loin, et n'y touche que si l'app est
@@ -47,6 +53,6 @@ l'historique : une seule doit tourner à la fois.
 - **Les ressources** : `Bundle.module` ne cherche qu'à la racine de l'app, où la signature n'admet
   rien. `Catalog.resources` regarde d'abord `Contents/Resources`, où les scripts de Palette et de
   Tray copient `palette_PaletteKit.bundle`.
-- **Vérifier** : `swift test`, `PALETTE_REAL=1 swift test --filter RealTools` pour la vraie traduction et le vrai débit, et `PALETTE_SNAPSHOTS=<dossier> swift test --filter Snapshot` pour
+- **Vérifier** : `swift test`, `PALETTE_REAL=1 swift test --filter RealTools` pour la vraie traduction et le vrai débit (`SearchTests` pour le vrai index), et `PALETTE_SNAPSHOTS=<dossier> swift test --filter Snapshot` pour
   dessiner chaque écran, en clair et en sombre, avec un historique inventé.
 - **Construire** : `./build-app.sh`, ou `--install` pour l'app autonome.

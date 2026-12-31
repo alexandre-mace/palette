@@ -9,7 +9,7 @@ final class ToolsTests: XCTestCase {
 
     override func setUpWithError() throws {
         folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        model = PaletteModel(store: try ClipStore(folder: folder), usage: Usage(file: folder.appendingPathComponent("usage.json")))
+        model = PaletteModel(store: try ClipStore(folder: folder), usage: Usage(file: folder.appendingPathComponent("usage.json")), pins: Pins(file: folder.appendingPathComponent("pins.json")))
         model.translate = { text, from, to in
             await MainActor.run { self.asked.append("\(from)>\(to)") }
             return "[\(text)]"

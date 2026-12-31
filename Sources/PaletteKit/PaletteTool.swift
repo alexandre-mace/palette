@@ -66,7 +66,7 @@ public final class PaletteTool: NSObject {
             .appendingPathComponent("local.palette", isDirectory: true)
         do {
             let store = try ClipStore(folder: folder)
-            let model = PaletteModel(store: store, usage: Usage(file: folder.appendingPathComponent("usage.json")))
+            let model = PaletteModel(store: store, usage: Usage(file: folder.appendingPathComponent("usage.json")), pins: Pins(file: folder.appendingPathComponent("pins.json")))
             let panel = PalettePanel(model: model)
             model.close = { [weak panel] in panel?.dismiss() }
             model.closeAndPaste = { [weak self] in self?.closeAndPaste() }
@@ -106,6 +106,7 @@ public final class PaletteTool: NSObject {
         purgeTimer = Timer.scheduledTimer(withTimeInterval: 6 * 3_600, repeats: true) { [weak self] _ in self?.purge() }
         // La première recherche d'emoji ou d'icône n'attend pas la lecture des données.
         DispatchQueue.global(qos: .utility).async { _ = (Catalog.emojis.count, Catalog.lucide.count) }
+        FileSearch.warmUp()
     }
 
     private func registerHotKeys() {
@@ -122,7 +123,7 @@ public final class PaletteTool: NSObject {
                 switch target {
                 case .mode(let mode): self?.toggle(mode)
                 case .tool(let tool): self?.run(tool)
-                case .app, .setting: break
+                default: break
                 }
             }
             if hotKeys.register(shortcut, action: action) {
