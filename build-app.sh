@@ -1,46 +1,65 @@
 #!/bin/zsh
-# Assemble Palette.app signée en local (ad hoc).
-# --install la copie dans /Applications et la relance.
-set -e
+# Builds the app of this repository into build/, signed on this Mac. Everything that depends on
+# the app is in Info.plist (name, identifier, usage descriptions) and Tools/make-icon: this file
+# is the same in every app, copied from dev-standards (macos-menu-bar/template/), and is changed
+# there first.
+#
+#   ./build-app.sh             build/<App>.app
+#   ./build-app.sh --install   then copies it into /Applications and relaunches it
+#
+# SIGNING_CERTIFICATE: the SHA-1 of the certificate to sign with, "-" for an ad hoc signature.
+# By default, the only code signing certificate of the keychain, ad hoc when there is none.
+set -eu
 cd -- "${0:A:h}"
-APP="build/Palette.app"
-CONTENTS="$APP/Contents"
 
-rm -rf "$APP"
-mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Resources"
-swift build -c release --product Palette
-cp .build/release/Palette "$CONTENTS/MacOS/Palette"
-cp -R .build/release/palette_PaletteKit.bundle "$CONTENTS/Resources/"
-rm -rf build/AppIcon.iconset
-swift Tools/make-icon.swift build/AppIcon.iconset
-iconutil -c icns -o "$CONTENTS/Resources/AppIcon.icns" build/AppIcon.iconset
+REFERENCE="../../dev-standards/macos-menu-bar/template/build-app.sh"
+if [[ -f "$REFERENCE" ]] && ! cmp -s "$REFERENCE" build-app.sh; then
+  echo "Attention : build-app.sh diffère du modèle commun ($REFERENCE)" >&2
+fi
 
-cat > "$CONTENTS/Info.plist" <<'PLIST'
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-<key>CFBundleName</key><string>Palette</string>
-<key>CFBundleDisplayName</key><string>Palette</string>
-<key>CFBundleIdentifier</key><string>local.palette</string>
-<key>CFBundleVersion</key><string>1</string>
-<key>CFBundleShortVersionString</key><string>1.0</string>
-<key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleExecutable</key><string>Palette</string>
-<key>CFBundleIconFile</key><string>AppIcon</string>
-<key>LSUIElement</key><true/>
-<key>NSAppleEventsUsageDescription</key><string>Palette demande au Finder de mettre à la corbeille les fichiers protégés d'une app désinstallée.</string>
-<key>LSMinimumSystemVersion</key><string>14.4</string>
-</dict></plist>
-PLIST
+NAME="$(plutil -extract CFBundleExecutable raw Info.plist)"
+ID="$(plutil -extract CFBundleIdentifier raw Info.plist)"
+APP="build/$NAME.app"
 
-# Exigence fixée sur l'identifiant : les autorisations survivent aux recompilations.
-codesign --force --sign - --identifier local.palette -r='designated => identifier "local.palette"' "$APP"
-echo "$APP prête"
+CERTIFICATE="${SIGNING_CERTIFICATE:-}"
+if [[ -z "$CERTIFICATE" ]]; then
+  FOUND=(${(f)"$(security find-identity -p codesigning | awk '$1 ~ /^[0-9]+\)$/ {print $2}' | sort -u)"})
+  if (( $#FOUND > 1 )) && [[ "${1:-}" == "--install" ]]; then
+    echo "Plusieurs certificats de signature : choisir avec SIGNING_CERTIFICATE=<SHA-1> (security find-identity -p codesigning)" >&2
+    exit 1
+  fi
+  (( $#FOUND == 1 )) && CERTIFICATE="$FOUND[1]" || CERTIFICATE="-"
+fi
 
-if [[ "$1" == "--install" ]]; then
-  pkill -x Palette && sleep 1 || true
-  rm -rf /Applications/Palette.app
+rm -rf "$APP" build/AppIcon.iconset
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+# SwiftPM never removes the bundle of a renamed or dropped module, but writes back the current ones.
+rm -rf .build/release/*.bundle(N)
+swift build -c release --product "$NAME"
+cp ".build/release/$NAME" "$APP/Contents/MacOS/"
+cp Info.plist "$APP/Contents/"
+# The resources of the modules, those of the dependencies included.
+for BUNDLE in .build/release/*.bundle(N); do cp -R "$BUNDLE" "$APP/Contents/Resources/"; done
+# One file, or a folder when the icon shares its drawing with the app.
+swiftc -swift-version 5 -o build/make-icon Tools/make-icon.swift(N) Tools/make-icon/*.swift(N)
+build/make-icon build/AppIcon.iconset
+iconutil -c icns -o "$APP/Contents/Resources/AppIcon.icns" build/AppIcon.iconset
+
+# macOS attaches a permission to the designated requirement. On the certificate, it holds from one
+# build to the next; ad hoc, it is tied to this very build.
+if [[ "$CERTIFICATE" == "-" ]]; then
+  codesign --force --sign - --identifier "$ID" "$APP"
+  echo "$APP prête, signée ad hoc : les autorisations macOS seront à redonner à chaque construction"
+else
+  codesign --force --sign "$CERTIFICATE" --identifier "$ID" \
+    -r="designated => identifier \"$ID\" and certificate leaf = H\"$CERTIFICATE\"" "$APP"
+  echo "$APP prête, signée avec le certificat $CERTIFICATE"
+fi
+
+if [[ "${1:-}" == "--install" ]]; then
+  pkill -x "$NAME" && sleep 1 || true
+  rm -rf "/Applications/$NAME.app"
   cp -R "$APP" /Applications/
-  open /Applications/Palette.app
+  open "/Applications/$NAME.app"
   echo "Installée dans /Applications et lancée"
 fi
